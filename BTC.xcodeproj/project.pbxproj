@@ -18,6 +18,7 @@
 		C05C3C3B2E67B49E0038BDFB /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C05C3C3A2E67B49E0038BDFB /* ContentView.swift */; };
 		C05C3C3D2E67B49F0038BDFB /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C05C3C3C2E67B49F0038BDFB /* Assets.xcassets */; };
 		C05C3C402E67B49F0038BDFB /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C05C3C3F2E67B49F0038BDFB /* Preview Assets.xcassets */; };
+		C0F777C62E67FD0700DAE295 /* MaintenanceRequestsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0F777C52E67FD0700DAE295 /* MaintenanceRequestsView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -33,6 +34,7 @@
 		C05C3C3A2E67B49E0038BDFB /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		C05C3C3C2E67B49F0038BDFB /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		C05C3C3F2E67B49F0038BDFB /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
+		C0F777C52E67FD0700DAE295 /* MaintenanceRequestsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaintenanceRequestsView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -65,12 +67,13 @@
 		C05C3C372E67B49E0038BDFB /* BTC */ = {
 			isa = PBXGroup;
 			children = (
+				C0F777C52E67FD0700DAE295 /* MaintenanceRequestsView.swift */,
 				C04520EA2E67B73400D5AA95 /* AdminView.swift */,
 				C04520E92E67B73400D5AA95 /* AppTheme.swift */,
 				C04520EB2E67B73400D5AA95 /* BulletinBoardView.swift */,
 				C04520EC2E67B73400D5AA95 /* DataManager.swift */,
-				C04520EE2E67B73400D5AA95 /* MainTabView.swift */,
 				C04520ED2E67B73400D5AA95 /* MaintenanceView.swift */,
+				C04520EE2E67B73400D5AA95 /* MainTabView.swift */,
 				C04520E82E67B73300D5AA95 /* Models.swift */,
 				C05C3C382E67B49E0038BDFB /* BTCApp.swift */,
 				C05C3C3A2E67B49E0038BDFB /* ContentView.swift */,
@@ -158,14 +161,15 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C0F777C62E67FD0700DAE295 /* MaintenanceRequestsView.swift in Sources */,
 				C04520EF2E67B73400D5AA95 /* Models.swift in Sources */,
 				C04520F02E67B73400D5AA95 /* AppTheme.swift in Sources */,
 				C04520F52E67B73400D5AA95 /* MainTabView.swift in Sources */,
 				C04520F22E67B73400D5AA95 /* BulletinBoardView.swift in Sources */,
 				C04520F32E67B73400D5AA95 /* DataManager.swift in Sources */,
+				C04520F42E67B73400D5AA95 /* MaintenanceView.swift in Sources */,
 				C05C3C3B2E67B49E0038BDFB /* ContentView.swift in Sources */,
 				C05C3C392E67B49E0038BDFB /* BTCApp.swift in Sources */,
-				C04520F42E67B73400D5AA95 /* MaintenanceView.swift in Sources */,
 				C04520F12E67B73400D5AA95 /* AdminView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -277,6 +281,7 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
 				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = fast;
 				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
 				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
 				GCC_WARN_UNDECLARED_SELECTOR = YES;

@@ -114,6 +114,7 @@ struct AdminDashboardView: View {
     @EnvironmentObject var dataManager: DataManager
     @State private var showingAddPost = false
     @State private var showingManagePosts = false
+    @State private var showingMaintenanceRequests = false
     
     var body: some View {
         ScrollView {
@@ -169,6 +170,14 @@ struct AdminDashboardView: View {
                     ) {
                         showingManagePosts = true
                     }
+                    
+                    AdminActionButton(
+                        title: "View Maintenance Requests",
+                        icon: "wrench.and.screwdriver.fill",
+                        color: AppTheme.requestYellow
+                    ) {
+                        showingMaintenanceRequests = true
+                    }
                 }
                 
                 // Quick Stats
@@ -181,6 +190,9 @@ struct AdminDashboardView: View {
         }
         .sheet(isPresented: $showingManagePosts) {
             ManagePostsView()
+        }
+        .sheet(isPresented: $showingMaintenanceRequests) {
+            MaintenanceRequestsView()
         }
     }
     
