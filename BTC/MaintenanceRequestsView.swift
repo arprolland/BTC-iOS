@@ -10,7 +10,6 @@ import SwiftUI
 struct MaintenanceRequestsView: View {
     @EnvironmentObject var dataManager: DataManager
     @State private var selectedRequest: MaintenanceRequest?
-    @State private var showingDetailView = false
     
     var sortedRequests: [MaintenanceRequest] {
         dataManager.maintenanceRequests.sorted { $0.timestamp < $1.timestamp }
@@ -43,10 +42,7 @@ struct MaintenanceRequestsView: View {
                     EmptyMaintenanceRequestsView()
                 } else {
                     List(sortedRequests) { request in
-                        MaintenanceRequestRowView(request: request) {
-                            selectedRequest = request
-                            showingDetailView = true
-                        }
+                        MaintenanceRequestRowView(request: request, selectedRequest: $selectedRequest)
                         .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                         .listRowBackground(Color.clear)
                     }
@@ -56,20 +52,21 @@ struct MaintenanceRequestsView: View {
             }
             .navigationBarHidden(true)
         }
-        .sheet(isPresented: $showingDetailView) {
-            if let request = selectedRequest {
-                MaintenanceRequestDetailView(request: request)
-            }
+        .sheet(item: $selectedRequest) { request in
+            MaintenanceRequestDetailView(request: request)
+                .environmentObject(dataManager)
         }
     }
 }
 
 struct MaintenanceRequestRowView: View {
     let request: MaintenanceRequest
-    let onTap: () -> Void
+    @Binding var selectedRequest: MaintenanceRequest?
     
     var body: some View {
-        Button(action: onTap) {
+        Button(action: {
+            selectedRequest = request
+        }) {
             HStack(spacing: 16) {
                 // Status indicator
                 Circle()
@@ -134,19 +131,19 @@ struct MaintenanceRequestRowView: View {
     
     private var statusColor: Color {
         switch request.status {
-        case .pending: return AppTheme.pendingYellow
-        case .inProgress: return AppTheme.inProgressBlue
-        case .completed: return AppTheme.completedGreen
-        case .cancelled: return AppTheme.cancelledRed
+        case .pending: return .yellow
+        case .inProgress: return .blue
+        case .completed: return .green
+        case .cancelled: return .red
         }
     }
     
     private var priorityColor: Color {
         switch request.priority {
-        case .low: return AppTheme.lowPriorityGreen
-        case .medium: return AppTheme.mediumPriorityYellow
-        case .high: return AppTheme.highPriorityOrange
-        case .emergency: return AppTheme.emergencyRed
+        case .low: return .green
+        case .medium: return .yellow
+        case .high: return .orange
+        case .emergency: return .red
         }
     }
     
@@ -174,88 +171,143 @@ struct MaintenanceRequestDetailView: View {
     }
     
     var body: some View {
-        NavigationView {
+        VStack(spacing: 0) {
+            // Header
+            HStack {
+                Text("Maintenance Request")
+                    .font(.title2)
+                    .fontWeight(.bold)
+                
+                Spacer()
+                
+                Button("Done") {
+                    dismiss()
+                }
+                .foregroundColor(AppTheme.primaryPurple)
+            }
+            .padding()
+            .background(Color(.systemBackground))
+            
             ScrollView {
-                VStack(spacing: 20) {
-                    // Header Card
-                    VStack(alignment: .leading, spacing: 12) {
+                VStack(spacing: 16) {
+                    // Request Info
+                    VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             Text("Request #\(request.id)")
-                                .font(.title2)
+                                .font(.headline)
                                 .fontWeight(.bold)
-                            
                             Spacer()
-                            
                             StatusBadge(status: request.status)
                         }
-                        
                         Text("Submitted: \(request.date)")
-                            .font(.subheadline)
+                            .font(.caption)
                             .foregroundColor(.secondary)
                     }
                     .padding()
                     .background(Color(.systemBackground))
-                    .cornerRadius(12)
-                    .shadow(color: .black.opacity(0.05), radius: 2, x: 0, y: 1)
+                    .cornerRadius(8)
                     
-                    // Contact Information
-                    DetailSection(title: "Contact Information") {
-                        VStack(spacing: 12) {
-                            DetailRow(label: "Name", value: request.name)
-                            DetailRow(label: "Phone", value: request.phone)
-                            DetailRow(label: "Unit Number", value: request.location)
-                        }
-                    }
-                    
-                    // Issue Details
-                    DetailSection(title: "Issue Details") {
-                        VStack(spacing: 12) {
-                            DetailRow(label: "Issue Type", value: request.issueType.displayName)
-                            DetailRow(label: "Priority", value: request.priority.displayName)
-                            DetailRow(label: "Preferred Contact Time", value: request.preferredTime.displayName)
-                        }
-                    }
-                    
-                    // Description
-                    DetailSection(title: "Description") {
-                        Text(request.description)
-                            .font(.body)
-                            .foregroundColor(.primary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    
-                    // Status Management (Admin Only)
-                    if dataManager.isAdminLoggedIn {
-                        DetailSection(title: "Status Management") {
-                            VStack(spacing: 12) {
-                                Picker("Status", selection: $selectedStatus) {
-                                    ForEach(RequestStatus.allCases, id: \.self) { status in
-                                        Text(status.displayName).tag(status)
-                                    }
-                                }
-                                .pickerStyle(SegmentedPickerStyle())
-                                
-                                Button("Update Status") {
-                                    updateRequestStatus()
-                                }
-                                .appButtonStyle(color: AppTheme.primaryPurple)
-                                .disabled(selectedStatus == request.status)
+                    // Contact Info
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Contact Information")
+                            .font(.headline)
+                            .fontWeight(.semibold)
+                        
+                        VStack(spacing: 4) {
+                            HStack {
+                                Text("Name:").fontWeight(.medium)
+                                Spacer()
+                                Text(request.name)
+                            }
+                            HStack {
+                                Text("Phone:").fontWeight(.medium)
+                                Spacer()
+                                Text(request.phone)
+                            }
+                            HStack {
+                                Text("Unit:").fontWeight(.medium)
+                                Spacer()
+                                Text(request.location)
                             }
                         }
+                        .font(.subheadline)
+                    }
+                    .padding()
+                    .background(Color(.systemBackground))
+                    .cornerRadius(8)
+                    
+                    // Issue Details
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Issue Details")
+                            .font(.headline)
+                            .fontWeight(.semibold)
+                        
+                        VStack(spacing: 4) {
+                            HStack {
+                                Text("Type:").fontWeight(.medium)
+                                Spacer()
+                                Text(request.issueType.displayName)
+                            }
+                            HStack {
+                                Text("Priority:").fontWeight(.medium)
+                                Spacer()
+                                Text(request.priority.displayName)
+                            }
+                            HStack {
+                                Text("Preferred Time:").fontWeight(.medium)
+                                Spacer()
+                                Text(request.preferredTime.displayName)
+                            }
+                        }
+                        .font(.subheadline)
+                    }
+                    .padding()
+                    .background(Color(.systemBackground))
+                    .cornerRadius(8)
+                    
+                    // Description
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Description")
+                            .font(.headline)
+                            .fontWeight(.semibold)
+                        
+                        Text(request.description)
+                            .font(.body)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding()
+                    .background(Color(.systemBackground))
+                    .cornerRadius(8)
+                    
+                    // Status Management
+                    if dataManager.isAdminLoggedIn {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Status Management")
+                                .font(.headline)
+                                .fontWeight(.semibold)
+                            
+                            Picker("Status", selection: $selectedStatus) {
+                                ForEach(RequestStatus.allCases, id: \.self) { status in
+                                    Text(status.displayName).tag(status)
+                                }
+                            }
+                            .pickerStyle(SegmentedPickerStyle())
+                            
+                            Button("Update Status") {
+                                updateRequestStatus()
+                            }
+                            .appButtonStyle(color: AppTheme.primaryPurple)
+                            .disabled(selectedStatus == request.status)
+                        }
+                        .padding()
+                        .background(Color(.systemBackground))
+                        .cornerRadius(8)
                     }
                 }
                 .padding()
             }
-            .navigationTitle("Maintenance Request")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Done") {
-                        dismiss()
-                    }
-                }
-            }
         }
+        .background(Color(.systemGroupedBackground))
     }
     
     private func updateRequestStatus() {
@@ -265,51 +317,7 @@ struct MaintenanceRequestDetailView: View {
     }
 }
 
-struct DetailSection<Content: View>: View {
-    let title: String
-    let content: Content
-    
-    init(title: String, @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.content = content()
-    }
-    
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(title)
-                .font(.headline)
-                .fontWeight(.semibold)
-                .foregroundColor(.primary)
-            
-            content
-        }
-        .padding()
-        .background(Color(.systemBackground))
-        .cornerRadius(12)
-        .shadow(color: .black.opacity(0.05), radius: 2, x: 0, y: 1)
-    }
-}
 
-struct DetailRow: View {
-    let label: String
-    let value: String
-    
-    var body: some View {
-        HStack {
-            Text(label)
-                .font(.subheadline)
-                .fontWeight(.medium)
-                .foregroundColor(.secondary)
-                .frame(width: 120, alignment: .leading)
-            
-            Text(value)
-                .font(.subheadline)
-                .foregroundColor(.primary)
-            
-            Spacer()
-        }
-    }
-}
 
 struct StatusBadge: View {
     let status: RequestStatus
@@ -327,10 +335,10 @@ struct StatusBadge: View {
     
     private var statusColor: Color {
         switch status {
-        case .pending: return AppTheme.pendingYellow
-        case .inProgress: return AppTheme.inProgressBlue
-        case .completed: return AppTheme.completedGreen
-        case .cancelled: return AppTheme.cancelledRed
+        case .pending: return .yellow
+        case .inProgress: return .blue
+        case .completed: return .green
+        case .cancelled: return .red
         }
     }
 }

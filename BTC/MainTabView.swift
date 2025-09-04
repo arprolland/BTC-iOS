@@ -14,8 +14,8 @@ struct MainTabView: View {
         TabView {
             BulletinBoardView()
                 .tabItem {
-                    Image(systemName: "list.bulletinboard")
-                    Text("Bulletin")
+                    Image(systemName: "list.bullet.clipboard")
+                    Text("Announcements")
                 }
             
             MaintenanceView()

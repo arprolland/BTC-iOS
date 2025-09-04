@@ -133,14 +133,12 @@ enum Priority: String, CaseIterable, Codable, DisplayNameProvider {
 enum PreferredTime: String, CaseIterable, Codable, DisplayNameProvider {
     case morning = "morning"
     case afternoon = "afternoon"
-    case evening = "evening"
     case anytime = "anytime"
     
     var displayName: String {
         switch self {
-        case .morning: return "Morning (8 AM - 12 PM)"
-        case .afternoon: return "Afternoon (12 PM - 5 PM)"
-        case .evening: return "Evening (5 PM - 8 PM)"
+        case .morning: return "Morning (9 AM - 12 PM)"
+        case .afternoon: return "Afternoon (1 PM - 5 PM)"
         case .anytime: return "Anytime"
         }
     }

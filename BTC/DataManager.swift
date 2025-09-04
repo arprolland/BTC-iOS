@@ -86,6 +86,43 @@ class DataManager: ObservableObject {
             posts = samplePosts
             savePosts()
         }
+        
+        if maintenanceRequests.isEmpty {
+            let sampleRequests = [
+                MaintenanceRequest(
+                    id: 1,
+                    name: "John Smith",
+                    phone: "(555) 123-4567",
+                    location: "Unit 101",
+                    issueType: .plumbing,
+                    priority: .high,
+                    description: "Kitchen sink is leaking under the cabinet. Water is pooling on the floor and causing damage to the cabinet.",
+                    preferredTime: .morning
+                ),
+                MaintenanceRequest(
+                    id: 2,
+                    name: "Sarah Johnson",
+                    phone: "(555) 987-6543",
+                    location: "Unit 205",
+                    issueType: .hvac,
+                    priority: .medium,
+                    description: "Air conditioning unit is not cooling properly. It's making strange noises and the temperature is not reaching the set point.",
+                    preferredTime: .afternoon
+                ),
+                MaintenanceRequest(
+                    id: 3,
+                    name: "Mike Davis",
+                    phone: "(555) 456-7890",
+                    location: "Unit 312",
+                    issueType: .electrical,
+                    priority: .emergency,
+                    description: "Power outlet in the living room is sparking and smoking. Need immediate attention for safety.",
+                    preferredTime: .anytime
+                )
+            ]
+            maintenanceRequests = sampleRequests
+            saveMaintenanceRequests()
+        }
     }
     
     // MARK: - Post Management
