@@ -169,6 +169,66 @@ enum RequestStatus: String, CaseIterable, Codable {
     }
 }
 
+// MARK: - Firebase Extensions
+extension Post {
+    static func fromFirestore(_ data: [String: Any]) -> Post? {
+        guard let id = data["id"] as? Int,
+              let title = data["title"] as? String,
+              let categoryRaw = data["category"] as? String,
+              let category = PostCategory(rawValue: categoryRaw),
+              let content = data["content"] as? String,
+              let date = data["date"] as? String,
+              let timestamp = data["timestamp"] as? TimeInterval else {
+            return nil
+        }
+        
+        var post = Post(id: id, title: title, category: category, content: content)
+        post.date = date
+        post.timestamp = timestamp
+        post.lastEdited = data["lastEdited"] as? String
+        
+        return post
+    }
+}
+
+extension MaintenanceRequest {
+    static func fromFirestore(_ data: [String: Any]) -> MaintenanceRequest? {
+        guard let id = data["id"] as? Int,
+              let name = data["name"] as? String,
+              let phone = data["phone"] as? String,
+              let location = data["location"] as? String,
+              let issueTypeRaw = data["issueType"] as? String,
+              let issueType = IssueType(rawValue: issueTypeRaw),
+              let priorityRaw = data["priority"] as? String,
+              let priority = Priority(rawValue: priorityRaw),
+              let description = data["description"] as? String,
+              let preferredTimeRaw = data["preferredTime"] as? String,
+              let preferredTime = PreferredTime(rawValue: preferredTimeRaw),
+              let date = data["date"] as? String,
+              let timestamp = data["timestamp"] as? TimeInterval,
+              let statusRaw = data["status"] as? String,
+              let status = RequestStatus(rawValue: statusRaw) else {
+            return nil
+        }
+        
+        var request = MaintenanceRequest(
+            id: id,
+            name: name,
+            phone: phone,
+            location: location,
+            issueType: issueType,
+            priority: priority,
+            description: description,
+            preferredTime: preferredTime
+        )
+        request.date = date
+        request.timestamp = timestamp
+        request.status = status
+        
+        return request
+    }
+}
+
 // MARK: - Date Formatter Extension
 extension DateFormatter {
     static let postDateFormatter: DateFormatter = {

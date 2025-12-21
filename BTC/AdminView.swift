@@ -9,6 +9,7 @@ import SwiftUI
 
 struct AdminView: View {
     @EnvironmentObject var dataManager: DataManager
+    @EnvironmentObject var userAuth: UserAuthManager
     
     var body: some View {
         NavigationView {
@@ -16,15 +17,17 @@ struct AdminView: View {
                 // Header
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Image(systemName: "person.badge.shield.checkmark")
+                        Image(systemName: userAuth.isAdmin ? "person.badge.shield.checkmark" : "person.circle")
                             .font(.title2)
                             .foregroundColor(AppTheme.primaryPurple)
-                        Text("Admin Panel")
+                        Text(userAuth.isAdmin ? "Admin Panel" : "Contact Management")
                             .font(.largeTitle)
                             .fontWeight(.bold)
                     }
                     
-                    Text("Manage announcements and community posts")
+                    Text(userAuth.isAdmin ? 
+                         "Manage announcements and community posts" : 
+                         "Get help and contact management")
                         .font(.subheadline)
                         .foregroundColor(.secondary)
                 }
@@ -33,10 +36,10 @@ struct AdminView: View {
                 .background(Color(.systemBackground))
                 
                 // Content
-                if dataManager.isAdminLoggedIn {
+                if userAuth.isAdmin {
                     AdminDashboardView()
                 } else {
-                    AdminLoginView()
+                    ContactManagementView()
                 }
             }
             .navigationBarHidden(true)
@@ -44,77 +47,175 @@ struct AdminView: View {
     }
 }
 
-struct AdminLoginView: View {
-    @EnvironmentObject var dataManager: DataManager
-    @State private var password = ""
-    @State private var showingErrorAlert = false
+struct ContactManagementView: View {
+    @EnvironmentObject var userAuth: UserAuthManager
     
     var body: some View {
-        VStack(spacing: 24) {
-            Spacer()
-            
-            VStack(spacing: 16) {
-                Image(systemName: "lock.shield")
-                    .font(.system(size: 60))
-                    .foregroundColor(AppTheme.primaryPurple)
+        ScrollView {
+            VStack(spacing: 32) {
+                Spacer()
                 
-                Text("Admin Login")
-                    .font(.title)
-                    .fontWeight(.bold)
-                
-                Text("Enter the admin password to access the management panel")
-                    .font(.body)
-                    .foregroundColor(.secondary)
-                    .multilineTextAlignment(.center)
-            }
-            
-            VStack(spacing: 16) {
-                SecureField("Admin Password", text: $password)
-                    .textFieldStyle(RoundedBorderTextFieldStyle())
-                    .onSubmit {
-                        login()
+                // Welcome Section
+                VStack(spacing: 16) {
+                    Image(systemName: "person.circle.fill")
+                        .font(.system(size: 80))
+                        .foregroundColor(AppTheme.primaryPurple)
+                    
+                    Text("Welcome!")
+                        .font(.largeTitle)
+                        .fontWeight(.bold)
+                    
+                    if let user = userAuth.currentUser {
+                        Text("Hello, \(user.displayName)")
+                            .font(.title2)
+                            .foregroundColor(.secondary)
                     }
-                
-                Button(action: login) {
-                    HStack {
-                        Image(systemName: "arrow.right.circle.fill")
-                        Text("Login")
-                    }
-                    .font(.headline)
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding()
-                    .background(password.isEmpty ? Color.gray : AppTheme.primaryPurple)
-                    .cornerRadius(12)
+                    
+                    Text("Need help or have questions? Contact management directly.")
+                        .font(.body)
+                        .foregroundColor(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal)
                 }
-                .disabled(password.isEmpty)
+                
+                // Contact Options
+                VStack(spacing: 16) {
+                    // Primary Contact Button
+                    Button(action: {
+                        if let url = URL(string: "tel:+1234567890") {
+                            UIApplication.shared.open(url)
+                        }
+                    }) {
+                        HStack {
+                            Image(systemName: "phone.fill")
+                                .font(.title2)
+                            VStack(alignment: .leading) {
+                                Text("Call Management")
+                                    .font(.headline)
+                                    .fontWeight(.semibold)
+                                Text("+1 (234) 567-8900")
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "arrow.right.circle.fill")
+                                .font(.title2)
+                        }
+                        .foregroundColor(.white)
+                        .padding()
+                        .background(AppTheme.primaryPurple)
+                        .cornerRadius(16)
+                    }
+                    
+                    // Secondary Contact Options
+                    VStack(spacing: 12) {
+                        ContactOptionButton(
+                            icon: "envelope.fill",
+                            title: "Email Management",
+                            subtitle: "management@varsitytownhomes.com",
+                            action: {
+                                if let url = URL(string: "mailto:management@varsitytownhomes.com") {
+                                    UIApplication.shared.open(url)
+                                }
+                            }
+                        )
+                        
+                    }
+                }
+                .padding(.horizontal)
+                
+                // Help Information
+                VStack(spacing: 12) {
+                    Text("Common Issues")
+                        .font(.headline)
+                        .fontWeight(.semibold)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    
+                    VStack(spacing: 8) {
+                        HelpItem(text: "Maintenance requests")
+                        HelpItem(text: "Community announcements")
+                        HelpItem(text: "Account questions")
+                        HelpItem(text: "General inquiries")
+                    }
+                }
+                .padding()
+                .background(Color(.systemGray6))
+                .cornerRadius(12)
+                .padding(.horizontal)
+                
+                Spacer()
             }
-            .padding(.horizontal)
-            
-            Spacer()
-        }
-        .alert("Invalid Password", isPresented: $showingErrorAlert) {
-            Button("OK") { }
-        } message: {
-            Text("The password you entered is incorrect. Please try again.")
+            .padding()
         }
     }
+}
+
+struct ContactOptionButton: View {
+    let icon: String
+    let title: String
+    let subtitle: String
+    let action: () -> Void
     
-    private func login() {
-        if dataManager.loginAdmin(password: password) {
-            password = ""
-        } else {
-            showingErrorAlert = true
-            password = ""
+    var body: some View {
+        Button(action: action) {
+            HStack {
+                Image(systemName: icon)
+                    .font(.title3)
+                    .foregroundColor(AppTheme.primaryPurple)
+                    .frame(width: 30)
+                
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.headline)
+                        .fontWeight(.medium)
+                        .foregroundColor(.primary)
+                    
+                    Text(subtitle)
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                }
+                
+                Spacer()
+                
+                Image(systemName: "arrow.right")
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+            }
+            .padding()
+            .background(Color(.systemBackground))
+            .cornerRadius(12)
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(Color(.systemGray4), lineWidth: 1)
+            )
+        }
+        .buttonStyle(PlainButtonStyle())
+    }
+}
+
+struct HelpItem: View {
+    let text: String
+    
+    var body: some View {
+        HStack {
+            Image(systemName: "checkmark.circle.fill")
+                .foregroundColor(AppTheme.primaryPurple)
+                .font(.caption)
+            Text(text)
+                .font(.subheadline)
+                .foregroundColor(.primary)
+            Spacer()
         }
     }
 }
 
 struct AdminDashboardView: View {
     @EnvironmentObject var dataManager: DataManager
+    @EnvironmentObject var userAuth: UserAuthManager
     @State private var showingAddPost = false
     @State private var showingManagePosts = false
     @State private var showingMaintenanceRequests = false
+    @State private var currentBadgeCount = 0
     
     var body: some View {
         ScrollView {
@@ -126,6 +227,12 @@ struct AdminDashboardView: View {
                             Text("Welcome, Administrator")
                                 .font(.title2)
                                 .fontWeight(.bold)
+                            
+                            if let user = userAuth.currentUser {
+                                Text("Logged in as: \(user.displayName)")
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                            }
                             
                             Text("Manage your community message board")
                                 .font(.subheadline)
@@ -182,6 +289,109 @@ struct AdminDashboardView: View {
                 
                 // Quick Stats
                 AdminStatsView()
+                
+                // Test Notifications Section (for development/testing)
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text("Test Notifications")
+                            .font(.headline)
+                            .fontWeight(.semibold)
+                            .foregroundColor(.primary)
+                        
+                        Spacer()
+                        
+                        if currentBadgeCount > 0 {
+                            Text("Badge: \(currentBadgeCount)")
+                                .font(.caption)
+                                .fontWeight(.medium)
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(AppTheme.primaryPurple)
+                                .cornerRadius(12)
+                        }
+                    }
+                    
+                    VStack(spacing: 8) {
+                        Button(action: {
+                            NotificationManager.shared.sendTestNotification()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                                updateBadgeCount()
+                            }
+                        }) {
+                            HStack {
+                                Image(systemName: "bell.fill")
+                                Text("Send Test Notification")
+                            }
+                            .font(.subheadline)
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .background(AppTheme.primaryPurple)
+                            .cornerRadius(8)
+                        }
+                        
+                        Button(action: {
+                            NotificationManager.shared.sendNewPostNotification()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                                updateBadgeCount()
+                            }
+                        }) {
+                            HStack {
+                                Image(systemName: "megaphone.fill")
+                                Text("Test Post Notification")
+                            }
+                            .font(.subheadline)
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .background(AppTheme.announcementGreen)
+                            .cornerRadius(8)
+                        }
+                        
+                        Button(action: {
+                            NotificationManager.shared.sendMaintenanceRequestNotification()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                                updateBadgeCount()
+                            }
+                        }) {
+                            HStack {
+                                Image(systemName: "wrench.fill")
+                                Text("Test Maintenance Notification")
+                            }
+                            .font(.subheadline)
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .background(AppTheme.requestYellow)
+                            .cornerRadius(8)
+                        }
+                        
+                        Button(action: {
+                            NotificationManager.shared.clearAllNotifications()
+                            updateBadgeCount()
+                        }) {
+                            HStack {
+                                Image(systemName: "trash.fill")
+                                Text("Clear All Notifications")
+                            }
+                            .font(.subheadline)
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .background(Color.red)
+                            .cornerRadius(8)
+                        }
+                    }
+                    
+                    Text("Use these buttons to test notifications. Notifications will stack with increasing badge counts. Make sure to minimize the app or lock your device to see them.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .multilineTextAlignment(.leading)
+                }
+                .padding()
+                .background(Color(.systemGray6))
+                .cornerRadius(12)
             }
             .padding()
         }
@@ -194,10 +404,22 @@ struct AdminDashboardView: View {
         .sheet(isPresented: $showingMaintenanceRequests) {
             MaintenanceRequestsView()
         }
+        .onAppear {
+            updateBadgeCount()
+        }
     }
     
     private func logout() {
         dataManager.logoutAdmin()
+        userAuth.logout()
+    }
+    
+    private func updateBadgeCount() {
+        NotificationManager.shared.getCurrentBadgeCount { count in
+            DispatchQueue.main.async {
+                self.currentBadgeCount = count
+            }
+        }
     }
 }
 
@@ -240,7 +462,7 @@ struct AdminStatsView: View {
                 StatCard(
                     title: "Total Posts",
                     value: "\(dataManager.posts.count)",
-                    icon: "list.bulletinboard",
+                    icon: "list.bullet.rectangle",
                     color: AppTheme.updateBlue
                 )
                 

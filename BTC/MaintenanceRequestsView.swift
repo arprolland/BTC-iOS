@@ -10,9 +10,25 @@ import SwiftUI
 struct MaintenanceRequestsView: View {
     @EnvironmentObject var dataManager: DataManager
     @State private var selectedRequest: MaintenanceRequest?
+    @State private var searchText = ""
+    @State private var selectedStatus: RequestStatus? = nil
     
-    var sortedRequests: [MaintenanceRequest] {
+    var allRequests: [MaintenanceRequest] {
         dataManager.maintenanceRequests.sorted { $0.timestamp < $1.timestamp }
+    }
+    
+    var filteredRequests: [MaintenanceRequest] {
+        let statusFiltered = selectedStatus == nil ? allRequests : allRequests.filter { $0.status == selectedStatus }
+        
+        if searchText.isEmpty {
+            return statusFiltered
+        } else {
+            return statusFiltered.filter { 
+                $0.name.localizedCaseInsensitiveContains(searchText) ||
+                $0.location.localizedCaseInsensitiveContains(searchText) ||
+                $0.issueType.displayName.localizedCaseInsensitiveContains(searchText)
+            }
+        }
     }
     
     var body: some View {
@@ -37,11 +53,72 @@ struct MaintenanceRequestsView: View {
                 .padding()
                 .background(Color(.systemBackground))
                 
+                // Search Bar
+                HStack {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundColor(.secondary)
+                    TextField("Search requests...", text: $searchText)
+                        .textFieldStyle(PlainTextFieldStyle())
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Color(.systemGray6))
+                .cornerRadius(10)
+                .padding(.horizontal)
+                .padding(.bottom, 8)
+                .background(Color(.systemBackground))
+                
+                // Status Filter Tabs
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        // All Status Button
+                        Button(action: {
+                            selectedStatus = nil
+                        }) {
+                            Text("All")
+                                .font(.subheadline)
+                                .fontWeight(.medium)
+                                .foregroundColor(selectedStatus == nil ? .white : AppTheme.primaryPurple)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 8)
+                                .background(selectedStatus == nil ? AppTheme.primaryPurple : Color.clear)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 20)
+                                        .stroke(AppTheme.primaryPurple, lineWidth: 1)
+                                )
+                                .cornerRadius(20)
+                        }
+                        
+                        // Individual Status Buttons
+                        ForEach(RequestStatus.allCases, id: \.self) { status in
+                            Button(action: {
+                                selectedStatus = status
+                            }) {
+                                Text(status.displayName)
+                                    .font(.subheadline)
+                                    .fontWeight(.medium)
+                                    .foregroundColor(selectedStatus == status ? .white : statusColor(status))
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 8)
+                                    .background(selectedStatus == status ? statusColor(status) : Color.clear)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 20)
+                                            .stroke(statusColor(status), lineWidth: 1)
+                                    )
+                                    .cornerRadius(20)
+                            }
+                        }
+                    }
+                    .padding(.horizontal)
+                }
+                .padding(.bottom, 8)
+                .background(Color(.systemBackground))
+                
                 // Requests List
-                if sortedRequests.isEmpty {
+                if filteredRequests.isEmpty {
                     EmptyMaintenanceRequestsView()
                 } else {
-                    List(sortedRequests) { request in
+                    List(filteredRequests) { request in
                         MaintenanceRequestRowView(request: request, selectedRequest: $selectedRequest)
                         .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                         .listRowBackground(Color.clear)
@@ -55,6 +132,15 @@ struct MaintenanceRequestsView: View {
         .sheet(item: $selectedRequest) { request in
             MaintenanceRequestDetailView(request: request)
                 .environmentObject(dataManager)
+        }
+    }
+    
+    private func statusColor(_ status: RequestStatus) -> Color {
+        switch status {
+        case .pending: return .orange
+        case .inProgress: return .blue
+        case .completed: return .green
+        case .cancelled: return .red
         }
     }
 }
@@ -164,6 +250,7 @@ struct MaintenanceRequestDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var dataManager: DataManager
     @State private var selectedStatus: RequestStatus
+    @State private var showingSuccessAlert = false
     
     init(request: MaintenanceRequest) {
         self.request = request
@@ -308,12 +395,27 @@ struct MaintenanceRequestDetailView: View {
             }
         }
         .background(Color(.systemGroupedBackground))
+        .alert("Status Updated", isPresented: $showingSuccessAlert) {
+            Button("OK") { }
+        } message: {
+            Text("Request status has been updated successfully!")
+        }
     }
     
     private func updateRequestStatus() {
         var updatedRequest = request
         updatedRequest.status = selectedStatus
         dataManager.updateMaintenanceRequest(updatedRequest)
+        
+        // Show success alert
+        showingSuccessAlert = true
+        
+        // Auto-close if status changed to completed
+        if selectedStatus == .completed {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                dismiss()
+            }
+        }
     }
 }
 

@@ -38,7 +38,7 @@ struct BulletinBoardView: View {
                 // Header
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Image(systemName: "list.bulletinboard")
+                        Image(systemName: "list.bullet.rectangle")
                             .font(.title2)
                             .foregroundColor(AppTheme.primaryPurple)
                         Text("Announcements")
@@ -231,7 +231,7 @@ struct CategoryBadge: View {
 struct EmptyStateView: View {
     var body: some View {
         VStack(spacing: 16) {
-            Image(systemName: "list.bulletinboard")
+            Image(systemName: "list.bullet.rectangle")
                 .font(.system(size: 60))
                 .foregroundColor(.secondary)
             
