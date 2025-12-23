@@ -3,6 +3,7 @@
 //  BTC
 //
 //  Created by Alex Rolland on 9/2/25.
+//  Optimized with cleaner form handling, better styling, and keyboard dismissal
 //
 
 import SwiftUI
@@ -16,41 +17,31 @@ struct MaintenanceView: View {
     var body: some View {
         NavigationView {
             VStack(spacing: 0) {
-                // Header
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Image(systemName: "wrench.and.screwdriver")
-                            .font(.title2)
-                            .foregroundColor(AppTheme.primaryPurple)
-                        Text("Maintenance Requests")
-                            .font(.largeTitle)
-                            .fontWeight(.bold)
-                    }
-                    
-                    Text("Submit a maintenance request for your unit")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding()
-                .background(Color(.systemBackground))
+                PageHeader(
+                    title: "Maintenance Request",
+                    subtitle: "Submit a maintenance request for your unit",
+                    icon: "wrench.and.screwdriver"
+                )
                 
-                // Form
                 ScrollView {
-                    MaintenanceRequestForm(
-                        onSubmit: handleMaintenanceSubmission,
-                        showingSuccessAlert: $showingSuccessAlert,
-                        showingErrorAlert: $showingErrorAlert,
-                        errorMessage: $errorMessage
-                    )
+                    MaintenanceRequestForm { request in
+                        dataManager.addMaintenanceRequest(request)
+                        showingSuccessAlert = true
+                    } onError: { message in
+                        errorMessage = message
+                        showingErrorAlert = true
+                    }
                     .padding()
                 }
             }
             .navigationBarHidden(true)
-            .alert("Success", isPresented: $showingSuccessAlert) {
+            .onTapGesture {
+                hideKeyboard()
+            }
+            .alert("Request Submitted!", isPresented: $showingSuccessAlert) {
                 Button("OK") { }
             } message: {
-                Text("Maintenance request submitted successfully!")
+                Text("Your maintenance request has been submitted successfully. Our team will contact you soon.")
             }
             .alert("Error", isPresented: $showingErrorAlert) {
                 Button("OK") { }
@@ -59,94 +50,160 @@ struct MaintenanceView: View {
             }
         }
     }
+}
+
+// MARK: - Building Enum
+enum Building: String, CaseIterable, Hashable {
+    case varsity = "Varsity"
+    case campus = "Campus"
     
-    private func handleMaintenanceSubmission(_ request: MaintenanceRequest) {
-        dataManager.addMaintenanceRequest(request)
-        showingSuccessAlert = true
+    var displayName: String {
+        rawValue
     }
 }
 
+// MARK: - Maintenance Request Form
 struct MaintenanceRequestForm: View {
     let onSubmit: (MaintenanceRequest) -> Void
-    @Binding var showingSuccessAlert: Bool
-    @Binding var showingErrorAlert: Bool
-    @Binding var errorMessage: String
+    let onError: (String) -> Void
     
     @State private var name = ""
     @State private var phone = ""
-    @State private var location = ""
-    @State private var selectedIssueType: IssueType?
-    @State private var selectedPriority: Priority?
+    @State private var selectedBuilding: Building? = nil
+    @State private var unitNumber = ""
+    @State private var selectedIssueType: IssueType? = nil
+    @State private var selectedPriority: Priority? = nil
     @State private var description = ""
-    @State private var selectedPreferredTime: PreferredTime?
+    @State private var selectedPreferredTime: PreferredTime? = nil
     @State private var isSubmitting = false
     
+    @FocusState private var focusedField: Field?
+    
+    enum Field {
+        case name, phone, location, description
+    }
+    
+    private var isFormValid: Bool {
+        !name.trimmingCharacters(in: .whitespaces).isEmpty &&
+        !phone.trimmingCharacters(in: .whitespaces).isEmpty &&
+        selectedBuilding != nil &&
+        !unitNumber.trimmingCharacters(in: .whitespaces).isEmpty &&
+        !description.trimmingCharacters(in: .whitespaces).isEmpty &&
+        selectedIssueType != nil &&
+        selectedPriority != nil &&
+        selectedPreferredTime != nil
+    }
+    
     var body: some View {
-        VStack(spacing: 16) {
-            // Personal Information Card
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Personal Information")
-                    .font(.headline)
-                    .fontWeight(.semibold)
-                    .foregroundColor(.primary)
-                
-                VStack(spacing: 16) {
-                    FormField(title: "Full Name", text: $name, placeholder: "Enter your full name")
-                    FormField(title: "Phone Number", text: $phone, placeholder: "Enter your phone number")
-                        .keyboardType(.phonePad)
-                    FormField(title: "Unit Number", text: $location, placeholder: "Enter your unit number")
+        VStack(spacing: AppTheme.Spacing.lg) {
+            // Contact Information Section
+            FormCard(title: "Contact Information", icon: "person.fill") {
+                VStack(spacing: AppTheme.Spacing.md) {
+                    // Full Name
+                    StyledInputField(
+                        title: "Full Name",
+                        text: $name,
+                        placeholder: "Enter your full name",
+                        icon: "person",
+                        isRequired: true
+                    )
+                    .focused($focusedField, equals: .name)
+                    
+                    // Phone Number
+                    StyledInputField(
+                        title: "Phone Number",
+                        text: $phone,
+                        placeholder: "(555) 123-4567",
+                        icon: "phone",
+                        keyboardType: .phonePad,
+                        isRequired: true
+                    )
+                    .focused($focusedField, equals: .phone)
+                    .onChange(of: phone) { newValue in
+                        phone = formatPhoneNumber(newValue)
+                    }
+                    
+                    // Building
+                    StyledOptionalPicker(
+                        title: "Building",
+                        selection: $selectedBuilding,
+                        options: Building.allCases,
+                        placeholder: "Select building...",
+                        icon: "building.2",
+                        isRequired: true
+                    ) { building in
+                        building.displayName
+                    }
+                    
+                    // Unit Number
+                    StyledInputField(
+                        title: "Unit / Apartment Number",
+                        text: $unitNumber,
+                        placeholder: "e.g., 101, A-205",
+                        icon: "door.left.hand.open",
+                        isRequired: true
+                    )
+                    .focused($focusedField, equals: .location)
                 }
             }
-            .padding()
-            .background(Color(.systemBackground))
-            .cornerRadius(12)
-            .shadow(color: .black.opacity(0.05), radius: 2, x: 0, y: 1)
             
-            // Issue Details Card
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Issue Details")
-                    .font(.headline)
-                    .fontWeight(.semibold)
-                    .foregroundColor(.primary)
-                
-                VStack(spacing: 16) {
-                    FormPicker(
+            // Issue Details Section
+            FormCard(title: "Issue Details", icon: "exclamationmark.triangle.fill") {
+                VStack(spacing: AppTheme.Spacing.md) {
+                    // Issue Type
+                    StyledOptionalPicker(
                         title: "Issue Type",
                         selection: $selectedIssueType,
                         options: IssueType.allCases,
-                        placeholder: "Select Issue Type"
-                    )
+                        placeholder: "Select issue type...",
+                        icon: "tag",
+                        isRequired: true
+                    ) { type in
+                        type.displayName
+                    }
                     
-                    FormPicker(
-                        title: "Priority",
+                    // Priority
+                    StyledOptionalPicker(
+                        title: "Priority Level",
                         selection: $selectedPriority,
                         options: Priority.allCases,
-                        placeholder: "Select Priority"
-                    )
+                        placeholder: "Select priority...",
+                        icon: "flag",
+                        isRequired: true
+                    ) { priority in
+                        priority.fullDescription
+                    }
                     
-                    FormTextArea(
+                    // Description
+                    StyledTextArea(
                         title: "Description of Issue",
                         text: $description,
-                        placeholder: "Please describe the issue in detail..."
+                        placeholder: "Please describe the issue in detail. Include any relevant information that might help our maintenance team...",
+                        icon: "text.alignleft",
+                        isRequired: true
                     )
-                    
-                    FormPicker(
-                        title: "Preferred Contact Time",
-                        selection: $selectedPreferredTime,
-                        options: PreferredTime.allCases,
-                        placeholder: "Select Preferred Time"
-                    )
+                    .focused($focusedField, equals: .description)
                 }
             }
-            .padding()
-            .background(Color(.systemBackground))
-            .cornerRadius(12)
-            .shadow(color: .black.opacity(0.05), radius: 2, x: 0, y: 1)
             
-            // Submit Button Card
-            VStack(spacing: 12) {
+            // Scheduling Section
+            FormCard(title: "Scheduling", icon: "calendar") {
+                StyledOptionalPicker(
+                    title: "Preferred Contact Time",
+                    selection: $selectedPreferredTime,
+                    options: PreferredTime.allCases,
+                    placeholder: "Select preferred time...",
+                    icon: "clock",
+                    isRequired: true
+                ) { time in
+                    time.displayName
+                }
+            }
+            
+            // Submit Button
+            VStack(spacing: AppTheme.Spacing.sm) {
                 Button(action: submitRequest) {
-                    HStack {
+                    HStack(spacing: AppTheme.Spacing.sm) {
                         if isSubmitting {
                             ProgressView()
                                 .progressViewStyle(CircularProgressViewStyle(tint: .white))
@@ -155,79 +212,84 @@ struct MaintenanceRequestForm: View {
                             Image(systemName: "paperplane.fill")
                         }
                         Text(isSubmitting ? "Submitting..." : "Submit Request")
+                            .fontWeight(.semibold)
                     }
-                    .font(.headline)
-                    .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
                     .padding()
-                    .background(isFormValid ? AppTheme.primaryPurple : Color.gray)
-                    .cornerRadius(12)
+                    .background(isFormValid && !isSubmitting ? AppTheme.primaryPurple : Color(.systemGray3))
+                    .foregroundColor(.white)
+                    .cornerRadius(AppTheme.Radius.md)
+                    .shadow(color: isFormValid ? AppTheme.primaryPurple.opacity(0.3) : .clear, radius: 4, x: 0, y: 2)
                 }
                 .disabled(!isFormValid || isSubmitting)
-                
-                // Test notification button (for development/testing)
-                Button(action: {
-                    NotificationManager.shared.sendMaintenanceRequestNotification()
-                }) {
-                    HStack {
-                        Image(systemName: "bell.fill")
-                        Text("Test Maintenance Notification")
-                    }
-                    .font(.subheadline)
-                    .foregroundColor(AppTheme.requestYellow)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .background(Color.clear)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8)
-                            .stroke(AppTheme.requestYellow, lineWidth: 1)
-                    )
-                    .cornerRadius(8)
-                }
+                .animation(.easeInOut(duration: 0.2), value: isFormValid)
                 
                 Text("Your request will be reviewed by our maintenance team")
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
             }
-            .padding()
-            .background(Color(.systemBackground))
-            .cornerRadius(12)
-            .shadow(color: .black.opacity(0.05), radius: 2, x: 0, y: 1)
+            .padding(.top, AppTheme.Spacing.sm)
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") {
+                    focusedField = nil
+                }
+                .fontWeight(.semibold)
+            }
         }
     }
     
-    private var isFormValid: Bool {
-        !name.isEmpty &&
-        !phone.isEmpty &&
-        !location.isEmpty &&
-        selectedIssueType != nil &&
-        selectedPriority != nil &&
-        !description.isEmpty &&
-        selectedPreferredTime != nil
+    private func formatPhoneNumber(_ input: String) -> String {
+        let digits = input.filter { $0.isNumber }
+        guard !digits.isEmpty else { return "" }
+        
+        var result = ""
+        for (index, digit) in digits.prefix(10).enumerated() {
+            switch index {
+            case 0:
+                result += "(\(digit)"
+            case 2:
+                result += "\(digit)) "
+            case 5:
+                result += "\(digit)-"
+            default:
+                result += String(digit)
+            }
+        }
+        return result
     }
     
     private func submitRequest() {
-        guard isFormValid else {
-            errorMessage = "Please fill in all required fields"
-            showingErrorAlert = true
+        guard isFormValid,
+              let building = selectedBuilding,
+              let issueType = selectedIssueType,
+              let priority = selectedPriority,
+              let preferredTime = selectedPreferredTime else {
+            onError("Please fill in all required fields")
             return
         }
         
+        focusedField = nil
         isSubmitting = true
         
+        // Combine building and unit number for location
+        let location = "\(building.displayName) - \(unitNumber.trimmingCharacters(in: .whitespaces))"
+        
         let request = MaintenanceRequest(
-            name: name,
-            phone: phone,
+            name: name.trimmingCharacters(in: .whitespaces),
+            phone: phone.trimmingCharacters(in: .whitespaces),
             location: location,
-            issueType: selectedIssueType!,
-            priority: selectedPriority!,
-            description: description,
-            preferredTime: selectedPreferredTime!
+            issueType: issueType,
+            priority: priority,
+            description: description.trimmingCharacters(in: .whitespaces),
+            preferredTime: preferredTime
         )
         
         // Simulate network delay
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             onSubmit(request)
             resetForm()
             isSubmitting = false
@@ -237,7 +299,8 @@ struct MaintenanceRequestForm: View {
     private func resetForm() {
         name = ""
         phone = ""
-        location = ""
+        selectedBuilding = nil
+        unitNumber = ""
         selectedIssueType = nil
         selectedPriority = nil
         description = ""
@@ -245,85 +308,215 @@ struct MaintenanceRequestForm: View {
     }
 }
 
+// MARK: - Form Card Container
+struct FormCard<Content: View>: View {
+    let title: String
+    let icon: String
+    let content: Content
+    
+    init(title: String, icon: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.icon = icon
+        self.content = content()
+    }
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.md) {
+            // Section Header
+            HStack(spacing: AppTheme.Spacing.xs) {
+                Image(systemName: icon)
+                    .font(.headline)
+                    .foregroundColor(AppTheme.primaryPurple)
+                Text(title)
+                    .font(.headline)
+                    .fontWeight(.semibold)
+            }
+            
+            content
+        }
+        .padding(AppTheme.Spacing.md)
+        .background(Color(.systemBackground))
+        .cornerRadius(AppTheme.Radius.md)
+        .shadow(color: .black.opacity(0.08), radius: 4, x: 0, y: 2)
+    }
+}
 
-struct FormField: View {
+// MARK: - Styled Input Field
+struct StyledInputField: View {
     let title: String
     @Binding var text: String
-    let placeholder: String
+    var placeholder: String = ""
+    var icon: String? = nil
     var keyboardType: UIKeyboardType = .default
+    var isRequired: Bool = false
+    
+    @FocusState private var isFocused: Bool
     
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.subheadline)
-                .fontWeight(.medium)
-                .foregroundColor(.primary)
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.xs) {
+            // Label
+            HStack(spacing: 4) {
+                if let icon = icon {
+                    Image(systemName: icon)
+                        .font(.caption)
+                        .foregroundColor(AppTheme.primaryPurple)
+                }
+                Text(title)
+                    .font(.subheadline)
+                    .fontWeight(.medium)
+                if isRequired {
+                    Text("*")
+                        .foregroundColor(.red)
+                        .font(.subheadline)
+                }
+            }
             
-            TextField(placeholder, text: $text)
-                .textFieldStyle(RoundedBorderTextFieldStyle())
-                .keyboardType(keyboardType)
+            // Input Field
+            HStack {
+                TextField(placeholder, text: $text)
+                    .font(.body)
+                    .keyboardType(keyboardType)
+                    .focused($isFocused)
+                
+                if !text.isEmpty {
+                    Button(action: { text = "" }) {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundColor(Color(.systemGray3))
+                    }
+                }
+            }
+            .padding(AppTheme.Spacing.sm + 2)
+            .background(Color(.systemGray6))
+            .cornerRadius(AppTheme.Radius.sm)
+            .overlay(
+                RoundedRectangle(cornerRadius: AppTheme.Radius.sm)
+                    .stroke(isFocused ? AppTheme.primaryPurple : Color(.systemGray4), lineWidth: isFocused ? 2 : 1)
+            )
+            .animation(.easeInOut(duration: 0.2), value: isFocused)
         }
     }
 }
 
-struct FormTextArea: View {
+// MARK: - Styled Text Area
+struct StyledTextArea: View {
     let title: String
     @Binding var text: String
-    let placeholder: String
+    var placeholder: String = ""
+    var icon: String? = nil
+    var isRequired: Bool = false
+    var minHeight: CGFloat = 120
+    
+    @FocusState private var isFocused: Bool
     
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.subheadline)
-                .fontWeight(.medium)
-                .foregroundColor(.primary)
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.xs) {
+            // Label
+            HStack(spacing: 4) {
+                if let icon = icon {
+                    Image(systemName: icon)
+                        .font(.caption)
+                        .foregroundColor(AppTheme.primaryPurple)
+                }
+                Text(title)
+                    .font(.subheadline)
+                    .fontWeight(.medium)
+                if isRequired {
+                    Text("*")
+                        .foregroundColor(.red)
+                        .font(.subheadline)
+                }
+            }
             
-            TextEditor(text: $text)
-                .frame(minHeight: 100)
-                .padding(8)
-                .background(Color(.systemGray6))
-                .cornerRadius(8)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8)
-                        .stroke(Color(.systemGray4), lineWidth: 1)
-                )
+            // Text Area
+            ZStack(alignment: .topLeading) {
+                if text.isEmpty && !isFocused {
+                    Text(placeholder)
+                        .font(.body)
+                        .foregroundColor(Color(.placeholderText))
+                        .padding(.horizontal, AppTheme.Spacing.sm + 2)
+                        .padding(.vertical, AppTheme.Spacing.sm + 6)
+                }
+                
+                TextEditor(text: $text)
+                    .font(.body)
+                    .focused($isFocused)
+                    .padding(AppTheme.Spacing.xs)
+                    .frame(minHeight: minHeight)
+                    .scrollContentBackground(.hidden)
+            }
+            .background(Color(.systemGray6))
+            .cornerRadius(AppTheme.Radius.sm)
+            .overlay(
+                RoundedRectangle(cornerRadius: AppTheme.Radius.sm)
+                    .stroke(isFocused ? AppTheme.primaryPurple : Color(.systemGray4), lineWidth: isFocused ? 2 : 1)
+            )
+            .animation(.easeInOut(duration: 0.2), value: isFocused)
         }
     }
 }
 
-struct FormPicker<T: CaseIterable & Hashable & RawRepresentable & DisplayNameProvider>: View where T.RawValue == String {
+// MARK: - Styled Optional Picker Field
+struct StyledOptionalPicker<T: CaseIterable & Hashable>: View {
     let title: String
     @Binding var selection: T?
     let options: [T]
-    let placeholder: String
+    var placeholder: String = "Select..."
+    var icon: String? = nil
+    var isRequired: Bool = false
+    let displayName: (T) -> String
     
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.subheadline)
-                .fontWeight(.medium)
-                .foregroundColor(.primary)
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.xs) {
+            // Label
+            HStack(spacing: 4) {
+                if let icon = icon {
+                    Image(systemName: icon)
+                        .font(.caption)
+                        .foregroundColor(AppTheme.primaryPurple)
+                }
+                Text(title)
+                    .font(.subheadline)
+                    .fontWeight(.medium)
+                if isRequired {
+                    Text("*")
+                        .foregroundColor(.red)
+                        .font(.subheadline)
+                }
+            }
             
+            // Picker Menu
             Menu {
                 ForEach(options, id: \.self) { option in
-                    Button(option.displayName) {
-                        selection = option
+                    Button(action: { selection = option }) {
+                        HStack {
+                            Text(displayName(option))
+                            if selection == option {
+                                Image(systemName: "checkmark")
+                            }
+                        }
                     }
                 }
             } label: {
                 HStack {
-                    Text(selection?.displayName ?? placeholder)
-                        .foregroundColor(selection == nil ? .secondary : .primary)
+                    if let selected = selection {
+                        Text(displayName(selected))
+                            .font(.body)
+                            .foregroundColor(.primary)
+                    } else {
+                        Text(placeholder)
+                            .font(.body)
+                            .foregroundColor(Color(.placeholderText))
+                    }
                     Spacer()
-                    Image(systemName: "chevron.down")
-                        .foregroundColor(.secondary)
+                    Image(systemName: "chevron.up.chevron.down")
                         .font(.caption)
+                        .foregroundColor(.secondary)
                 }
-                .padding()
+                .padding(AppTheme.Spacing.sm + 2)
                 .background(Color(.systemGray6))
-                .cornerRadius(8)
+                .cornerRadius(AppTheme.Radius.sm)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 8)
+                    RoundedRectangle(cornerRadius: AppTheme.Radius.sm)
                         .stroke(Color(.systemGray4), lineWidth: 1)
                 )
             }
@@ -331,6 +524,68 @@ struct FormPicker<T: CaseIterable & Hashable & RawRepresentable & DisplayNamePro
     }
 }
 
+// MARK: - Styled Picker Field (Non-optional)
+struct StyledPickerField<T: CaseIterable & Hashable>: View {
+    let title: String
+    @Binding var selection: T
+    var icon: String? = nil
+    var isRequired: Bool = false
+    let displayName: (T) -> String
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.xs) {
+            // Label
+            HStack(spacing: 4) {
+                if let icon = icon {
+                    Image(systemName: icon)
+                        .font(.caption)
+                        .foregroundColor(AppTheme.primaryPurple)
+                }
+                Text(title)
+                    .font(.subheadline)
+                    .fontWeight(.medium)
+                if isRequired {
+                    Text("*")
+                        .foregroundColor(.red)
+                        .font(.subheadline)
+                }
+            }
+            
+            // Picker Menu
+            Menu {
+                ForEach(Array(T.allCases) as! [T], id: \.self) { option in
+                    Button(action: { selection = option }) {
+                        HStack {
+                            Text(displayName(option))
+                            if selection == option {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                }
+            } label: {
+                HStack {
+                    Text(displayName(selection))
+                        .font(.body)
+                        .foregroundColor(.primary)
+                    Spacer()
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                .padding(AppTheme.Spacing.sm + 2)
+                .background(Color(.systemGray6))
+                .cornerRadius(AppTheme.Radius.sm)
+                .overlay(
+                    RoundedRectangle(cornerRadius: AppTheme.Radius.sm)
+                        .stroke(Color(.systemGray4), lineWidth: 1)
+                )
+            }
+        }
+    }
+}
+
+// MARK: - Preview
 struct MaintenanceView_Previews: PreviewProvider {
     static var previews: some View {
         MaintenanceView()

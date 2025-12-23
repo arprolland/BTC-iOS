@@ -3,252 +3,255 @@
 //  BTC
 //
 //  Created by Alex Rolland on 9/2/25.
+//  Optimized admin view for managing maintenance requests
 //
 
 import SwiftUI
 
 struct MaintenanceRequestsView: View {
     @EnvironmentObject var dataManager: DataManager
+    @Environment(\.dismiss) private var dismiss
     @State private var selectedRequest: MaintenanceRequest?
     @State private var searchText = ""
-    @State private var selectedStatus: RequestStatus? = nil
+    @State private var selectedStatus: RequestStatus?
+    @State private var sortBy: SortOption = .newest
     
-    var allRequests: [MaintenanceRequest] {
-        dataManager.maintenanceRequests.sorted { $0.timestamp < $1.timestamp }
-    }
-    
-    var filteredRequests: [MaintenanceRequest] {
-        let statusFiltered = selectedStatus == nil ? allRequests : allRequests.filter { $0.status == selectedStatus }
+    enum SortOption: String, CaseIterable {
+        case newest = "Newest"
+        case oldest = "Oldest"
+        case priority = "Priority"
         
-        if searchText.isEmpty {
-            return statusFiltered
-        } else {
-            return statusFiltered.filter { 
-                $0.name.localizedCaseInsensitiveContains(searchText) ||
-                $0.location.localizedCaseInsensitiveContains(searchText) ||
-                $0.issueType.displayName.localizedCaseInsensitiveContains(searchText)
+        var comparator: (MaintenanceRequest, MaintenanceRequest) -> Bool {
+            switch self {
+            case .newest:
+                return { $0.timestamp > $1.timestamp }
+            case .oldest:
+                return { $0.timestamp < $1.timestamp }
+            case .priority:
+                return { $0.priority.sortOrder < $1.priority.sortOrder }
             }
         }
+    }
+    
+    private var filteredRequests: [MaintenanceRequest] {
+        var requests = dataManager.maintenanceRequests
+        
+        // Filter by status
+        if let status = selectedStatus {
+            requests = requests.filter { $0.status == status }
+        }
+        
+        // Filter by search
+        if !searchText.isEmpty {
+            requests = requests.filter {
+                $0.name.localizedCaseInsensitiveContains(searchText) ||
+                $0.location.localizedCaseInsensitiveContains(searchText) ||
+                $0.issueType.displayName.localizedCaseInsensitiveContains(searchText) ||
+                $0.description.localizedCaseInsensitiveContains(searchText)
+            }
+        }
+        
+        // Sort
+        return requests.sorted(by: sortBy.comparator)
     }
     
     var body: some View {
         NavigationView {
             VStack(spacing: 0) {
                 // Header
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Image(systemName: "wrench.and.screwdriver")
-                            .font(.title2)
-                            .foregroundColor(AppTheme.primaryPurple)
-                        Text("Maintenance Requests")
-                            .font(.largeTitle)
-                            .fontWeight(.bold)
+                VStack(spacing: AppTheme.Spacing.sm) {
+                    // Search Bar
+                    SearchBar(text: $searchText, placeholder: "Search requests...")
+                        .padding(.horizontal)
+                    
+                    // Filter Tabs
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: AppTheme.Spacing.sm) {
+                            StatusFilterButton(
+                                title: "All",
+                                count: dataManager.maintenanceRequests.count,
+                                isSelected: selectedStatus == nil,
+                                color: AppTheme.primaryPurple
+                            ) {
+                                selectedStatus = nil
+                            }
+                            
+                            ForEach(RequestStatus.allCases, id: \.self) { status in
+                                StatusFilterButton(
+                                    title: status.displayName,
+                                    count: dataManager.requestsByStatus(status).count,
+                                    isSelected: selectedStatus == status,
+                                    color: status.color
+                                ) {
+                                    selectedStatus = status
+                                }
+                            }
+                        }
+                        .padding(.horizontal)
                     }
                     
-                    Text("View and manage all maintenance requests")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding()
-                .background(Color(.systemBackground))
-                
-                // Search Bar
-                HStack {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundColor(.secondary)
-                    TextField("Search requests...", text: $searchText)
-                        .textFieldStyle(PlainTextFieldStyle())
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(Color(.systemGray6))
-                .cornerRadius(10)
-                .padding(.horizontal)
-                .padding(.bottom, 8)
-                .background(Color(.systemBackground))
-                
-                // Status Filter Tabs
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 12) {
-                        // All Status Button
-                        Button(action: {
-                            selectedStatus = nil
-                        }) {
-                            Text("All")
-                                .font(.subheadline)
-                                .fontWeight(.medium)
-                                .foregroundColor(selectedStatus == nil ? .white : AppTheme.primaryPurple)
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 8)
-                                .background(selectedStatus == nil ? AppTheme.primaryPurple : Color.clear)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 20)
-                                        .stroke(AppTheme.primaryPurple, lineWidth: 1)
-                                )
-                                .cornerRadius(20)
-                        }
+                    // Sort Options
+                    HStack {
+                        Text("\(filteredRequests.count) requests")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
                         
-                        // Individual Status Buttons
-                        ForEach(RequestStatus.allCases, id: \.self) { status in
-                            Button(action: {
-                                selectedStatus = status
-                            }) {
-                                Text(status.displayName)
-                                    .font(.subheadline)
-                                    .fontWeight(.medium)
-                                    .foregroundColor(selectedStatus == status ? .white : statusColor(status))
-                                    .padding(.horizontal, 16)
-                                    .padding(.vertical, 8)
-                                    .background(selectedStatus == status ? statusColor(status) : Color.clear)
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 20)
-                                            .stroke(statusColor(status), lineWidth: 1)
-                                    )
-                                    .cornerRadius(20)
+                        Spacer()
+                        
+                        Menu {
+                            ForEach(SortOption.allCases, id: \.self) { option in
+                                Button(action: { sortBy = option }) {
+                                    HStack {
+                                        Text(option.rawValue)
+                                        if sortBy == option {
+                                            Image(systemName: "checkmark")
+                                        }
+                                    }
+                                }
                             }
+                        } label: {
+                            HStack(spacing: AppTheme.Spacing.xxs) {
+                                Text("Sort: \(sortBy.rawValue)")
+                                Image(systemName: "arrow.up.arrow.down")
+                            }
+                            .font(.caption)
+                            .foregroundColor(AppTheme.primaryPurple)
                         }
                     }
                     .padding(.horizontal)
                 }
-                .padding(.bottom, 8)
+                .padding(.vertical, AppTheme.Spacing.sm)
                 .background(Color(.systemBackground))
                 
                 // Requests List
                 if filteredRequests.isEmpty {
-                    EmptyMaintenanceRequestsView()
+                    EmptyStateView(
+                        icon: "wrench.and.screwdriver",
+                        title: "No Requests Found",
+                        message: selectedStatus != nil 
+                            ? "No \(selectedStatus!.displayName.lowercased()) requests" 
+                            : "No maintenance requests match your search"
+                    )
                 } else {
                     List(filteredRequests) { request in
-                        MaintenanceRequestRowView(request: request, selectedRequest: $selectedRequest)
-                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-                        .listRowBackground(Color.clear)
+                        RequestRowView(request: request)
+                            .onTapGesture {
+                                selectedRequest = request
+                            }
+                            .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                            .listRowBackground(Color.clear)
                     }
                     .listStyle(PlainListStyle())
                     .background(Color(.systemGroupedBackground))
                 }
             }
-            .navigationBarHidden(true)
-        }
-        .sheet(item: $selectedRequest) { request in
-            MaintenanceRequestDetailView(request: request)
-                .environmentObject(dataManager)
-        }
-    }
-    
-    private func statusColor(_ status: RequestStatus) -> Color {
-        switch status {
-        case .pending: return .orange
-        case .inProgress: return .blue
-        case .completed: return .green
-        case .cancelled: return .red
+            .navigationTitle("Maintenance Requests")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Done") {
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                }
+            }
+            .sheet(item: $selectedRequest) { request in
+                RequestDetailView(request: request)
+            }
         }
     }
 }
 
-struct MaintenanceRequestRowView: View {
-    let request: MaintenanceRequest
-    @Binding var selectedRequest: MaintenanceRequest?
+// MARK: - Status Filter Button
+struct StatusFilterButton: View {
+    let title: String
+    let count: Int
+    let isSelected: Bool
+    let color: Color
+    let action: () -> Void
     
     var body: some View {
-        Button(action: {
-            selectedRequest = request
-        }) {
-            HStack(spacing: 16) {
-                // Status indicator
-                Circle()
-                    .fill(statusColor)
-                    .frame(width: 12, height: 12)
-                
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(request.name)
-                            .font(.headline)
-                            .fontWeight(.semibold)
-                            .foregroundColor(.primary)
-                        
-                        Spacer()
-                        
-                        Text(request.issueType.displayName)
-                            .font(.caption)
-                            .fontWeight(.medium)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(issueTypeColor.opacity(0.2))
-                            .foregroundColor(issueTypeColor)
-                            .cornerRadius(8)
-                    }
-                    
-                    HStack {
-                        Text("Unit #\(request.location)")
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
-                        
-                        Spacer()
-                        
-                        Text(request.date)
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                    
-                    HStack {
-                        Text("Priority: \(request.priority.displayName)")
-                            .font(.caption)
-                            .foregroundColor(priorityColor)
-                        
-                        Spacer()
-                        
-                        Text("Status: \(request.status.displayName)")
-                            .font(.caption)
-                            .foregroundColor(statusColor)
-                    }
-                }
-                
-                Image(systemName: "chevron.right")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+        Button(action: action) {
+            HStack(spacing: AppTheme.Spacing.xxs) {
+                Text(title)
+                Text("(\(count))")
+                    .font(.caption2)
             }
-            .padding()
-            .background(Color(.systemBackground))
-            .cornerRadius(12)
-            .shadow(color: .black.opacity(0.05), radius: 2, x: 0, y: 1)
+            .font(.subheadline)
+            .fontWeight(.medium)
+            .foregroundColor(isSelected ? .white : color)
+            .padding(.horizontal, AppTheme.Spacing.md)
+            .padding(.vertical, AppTheme.Spacing.xs)
+            .background(isSelected ? color : Color.clear)
+            .overlay(
+                RoundedRectangle(cornerRadius: AppTheme.Radius.xl)
+                    .stroke(color, lineWidth: 1)
+            )
+            .cornerRadius(AppTheme.Radius.xl)
         }
         .buttonStyle(PlainButtonStyle())
     }
+}
+
+// MARK: - Request Row View
+struct RequestRowView: View {
+    let request: MaintenanceRequest
     
-    private var statusColor: Color {
-        switch request.status {
-        case .pending: return .yellow
-        case .inProgress: return .blue
-        case .completed: return .green
-        case .cancelled: return .red
+    var body: some View {
+        HStack(spacing: AppTheme.Spacing.md) {
+            // Status Indicator
+            Circle()
+                .fill(request.status.color)
+                .frame(width: 12, height: 12)
+            
+            VStack(alignment: .leading, spacing: AppTheme.Spacing.xxs) {
+                HStack {
+                    Text(request.name)
+                        .font(.headline)
+                        .fontWeight(.semibold)
+                    
+                    Spacer()
+                    
+                    Text(request.issueType.displayName)
+                        .appBadge(color: request.issueType.color, size: .small)
+                }
+                
+                HStack {
+                    Text("Unit \(request.location)")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                    
+                    Spacer()
+                    
+                    Text(request.date)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                
+                HStack {
+                    Label(request.priority.displayName, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundColor(request.priority.color)
+                    
+                    Spacer()
+                    
+                    Text(request.status.displayName)
+                        .appBadge(color: request.status.color, size: .small)
+                }
+            }
         }
-    }
-    
-    private var priorityColor: Color {
-        switch request.priority {
-        case .low: return .green
-        case .medium: return .yellow
-        case .high: return .orange
-        case .emergency: return .red
-        }
-    }
-    
-    private var issueTypeColor: Color {
-        switch request.issueType {
-        case .plumbing: return .blue
-        case .electrical: return .yellow
-        case .hvac: return .orange
-        case .appliance: return .purple
-        case .structural: return .red
-        case .other: return .gray
-        }
+        .padding()
+        .background(Color(.systemBackground))
+        .cornerRadius(AppTheme.Radius.md)
+        .shadow(color: .black.opacity(0.05), radius: 2, x: 0, y: 1)
     }
 }
 
-struct MaintenanceRequestDetailView: View {
+// MARK: - Request Detail View
+struct RequestDetailView: View {
     let request: MaintenanceRequest
-    @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var dataManager: DataManager
+    @Environment(\.dismiss) private var dismiss
     @State private var selectedStatus: RequestStatus
     @State private var showingSuccessAlert = false
     
@@ -258,121 +261,40 @@ struct MaintenanceRequestDetailView: View {
     }
     
     var body: some View {
-        VStack(spacing: 0) {
-            // Header
-            HStack {
-                Text("Maintenance Request")
-                    .font(.title2)
-                    .fontWeight(.bold)
-                
-                Spacer()
-                
-                Button("Done") {
-                    dismiss()
-                }
-                .foregroundColor(AppTheme.primaryPurple)
-            }
-            .padding()
-            .background(Color(.systemBackground))
-            
+        NavigationView {
             ScrollView {
-                VStack(spacing: 16) {
-                    // Request Info
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text("Request #\(request.id)")
-                                .font(.headline)
-                                .fontWeight(.bold)
-                            Spacer()
-                            StatusBadge(status: request.status)
-                        }
-                        Text("Submitted: \(request.date)")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
+                VStack(spacing: AppTheme.Spacing.md) {
+                    // Request Info Card
+                    DetailCard(title: "Request Information") {
+                        DetailRow(label: "Request #", value: "\(request.id)")
+                        DetailRow(label: "Status", value: request.status.displayName, valueColor: request.status.color)
+                        DetailRow(label: "Submitted", value: request.date)
                     }
-                    .padding()
-                    .background(Color(.systemBackground))
-                    .cornerRadius(8)
                     
-                    // Contact Info
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Contact Information")
-                            .font(.headline)
-                            .fontWeight(.semibold)
-                        
-                        VStack(spacing: 4) {
-                            HStack {
-                                Text("Name:").fontWeight(.medium)
-                                Spacer()
-                                Text(request.name)
-                            }
-                            HStack {
-                                Text("Phone:").fontWeight(.medium)
-                                Spacer()
-                                Text(request.phone)
-                            }
-                            HStack {
-                                Text("Unit:").fontWeight(.medium)
-                                Spacer()
-                                Text(request.location)
-                            }
-                        }
-                        .font(.subheadline)
+                    // Contact Info Card
+                    DetailCard(title: "Contact Information") {
+                        DetailRow(label: "Name", value: request.name)
+                        DetailRow(label: "Phone", value: request.phone, isPhone: true)
+                        DetailRow(label: "Unit", value: request.location)
                     }
-                    .padding()
-                    .background(Color(.systemBackground))
-                    .cornerRadius(8)
                     
-                    // Issue Details
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Issue Details")
-                            .font(.headline)
-                            .fontWeight(.semibold)
-                        
-                        VStack(spacing: 4) {
-                            HStack {
-                                Text("Type:").fontWeight(.medium)
-                                Spacer()
-                                Text(request.issueType.displayName)
-                            }
-                            HStack {
-                                Text("Priority:").fontWeight(.medium)
-                                Spacer()
-                                Text(request.priority.displayName)
-                            }
-                            HStack {
-                                Text("Preferred Time:").fontWeight(.medium)
-                                Spacer()
-                                Text(request.preferredTime.displayName)
-                            }
-                        }
-                        .font(.subheadline)
+                    // Issue Details Card
+                    DetailCard(title: "Issue Details") {
+                        DetailRow(label: "Type", value: request.issueType.displayName)
+                        DetailRow(label: "Priority", value: request.priority.displayName, valueColor: request.priority.color)
+                        DetailRow(label: "Preferred Time", value: request.preferredTime.displayName)
                     }
-                    .padding()
-                    .background(Color(.systemBackground))
-                    .cornerRadius(8)
                     
-                    // Description
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Description")
-                            .font(.headline)
-                            .fontWeight(.semibold)
-                        
+                    // Description Card
+                    DetailCard(title: "Description") {
                         Text(request.description)
                             .font(.body)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .padding()
-                    .background(Color(.systemBackground))
-                    .cornerRadius(8)
                     
-                    // Status Management
+                    // Status Management Card (Admin Only)
                     if dataManager.isAdminLoggedIn {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Status Management")
-                                .font(.headline)
-                                .fontWeight(.semibold)
-                            
+                        DetailCard(title: "Update Status") {
                             Picker("Status", selection: $selectedStatus) {
                                 ForEach(RequestStatus.allCases, id: \.self) { status in
                                     Text(status.displayName).tag(status)
@@ -380,93 +302,110 @@ struct MaintenanceRequestDetailView: View {
                             }
                             .pickerStyle(SegmentedPickerStyle())
                             
-                            Button("Update Status") {
-                                updateRequestStatus()
+                            Button(action: updateStatus) {
+                                Text("Update Status")
+                                    .appPrimaryButton(isDisabled: selectedStatus == request.status)
                             }
-                            .appButtonStyle(color: AppTheme.primaryPurple)
                             .disabled(selectedStatus == request.status)
                         }
-                        .padding()
-                        .background(Color(.systemBackground))
-                        .cornerRadius(8)
                     }
                 }
                 .padding()
             }
-        }
-        .background(Color(.systemGroupedBackground))
-        .alert("Status Updated", isPresented: $showingSuccessAlert) {
-            Button("OK") { }
-        } message: {
-            Text("Request status has been updated successfully!")
-        }
-    }
-    
-    private func updateRequestStatus() {
-        var updatedRequest = request
-        updatedRequest.status = selectedStatus
-        dataManager.updateMaintenanceRequest(updatedRequest)
-        
-        // Show success alert
-        showingSuccessAlert = true
-        
-        // Auto-close if status changed to completed
-        if selectedStatus == .completed {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                dismiss()
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle("Request Details")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Done") {
+                        dismiss()
+                    }
+                }
+            }
+            .alert("Status Updated", isPresented: $showingSuccessAlert) {
+                Button("OK") {
+                    if selectedStatus == .completed {
+                        dismiss()
+                    }
+                }
+            } message: {
+                Text("Request status has been updated to \(selectedStatus.displayName)")
             }
         }
     }
-}
-
-
-
-struct StatusBadge: View {
-    let status: RequestStatus
     
-    var body: some View {
-        Text(status.displayName)
-            .font(.caption)
-            .fontWeight(.medium)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(statusColor.opacity(0.2))
-            .foregroundColor(statusColor)
-            .cornerRadius(8)
-    }
-    
-    private var statusColor: Color {
-        switch status {
-        case .pending: return .yellow
-        case .inProgress: return .blue
-        case .completed: return .green
-        case .cancelled: return .red
+    private func updateStatus() {
+        var updatedRequest = request
+        updatedRequest.status = selectedStatus
+        
+        if selectedStatus == .completed {
+            updatedRequest.completedDate = DateFormatter.appDateFormatter.string(from: Date())
         }
+        
+        dataManager.updateMaintenanceRequest(updatedRequest)
+        showingSuccessAlert = true
     }
 }
 
-struct EmptyMaintenanceRequestsView: View {
+// MARK: - Detail Card
+struct DetailCard<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: () -> Content
+    
     var body: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "wrench.and.screwdriver")
-                .font(.system(size: 60))
-                .foregroundColor(.secondary)
-            
-            Text("No Maintenance Requests")
-                .font(.title2)
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.sm) {
+            Text(title)
+                .font(.headline)
                 .fontWeight(.semibold)
-                .foregroundColor(.primary)
             
-            Text("Maintenance requests will appear here when residents submit them.")
-                .font(.body)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
+            content()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.systemBackground))
+        .cornerRadius(AppTheme.Radius.md)
     }
 }
 
+// MARK: - Detail Row
+struct DetailRow: View {
+    let label: String
+    let value: String
+    var valueColor: Color?
+    var isPhone: Bool = false
+    
+    var body: some View {
+        HStack {
+            Text(label)
+                .fontWeight(.medium)
+                .foregroundColor(.secondary)
+            
+            Spacer()
+            
+            if isPhone {
+                Button(action: {
+                    let cleaned = value.filter { $0.isNumber }
+                    if let url = URL(string: "tel:\(cleaned)") {
+                        UIApplication.shared.open(url)
+                    }
+                }) {
+                    HStack(spacing: AppTheme.Spacing.xxs) {
+                        Text(value)
+                        Image(systemName: "phone.fill")
+                            .font(.caption)
+                    }
+                    .foregroundColor(AppTheme.primaryPurple)
+                }
+            } else {
+                Text(value)
+                    .foregroundColor(valueColor ?? .primary)
+            }
+        }
+        .font(.subheadline)
+    }
+}
+
+// MARK: - Preview
 struct MaintenanceRequestsView_Previews: PreviewProvider {
     static var previews: some View {
         MaintenanceRequestsView()

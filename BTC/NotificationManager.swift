@@ -3,6 +3,7 @@
 //  BTC
 //
 //  Created by Alex Rolland on 9/2/25.
+//  Optimized with cleaner notification handling
 //
 
 import Foundation
@@ -10,189 +11,191 @@ import UserNotifications
 import Firebase
 import FirebaseMessaging
 import FirebaseAnalytics
+import UIKit
 
+// MARK: - Notification Types
+enum NotificationType: String {
+    case newPost = "new_post"
+    case maintenanceRequest = "maintenance_request"
+    case statusUpdate = "status_update"
+    case test = "test"
+    
+    var title: String {
+        switch self {
+        case .newPost: return "New Community Post"
+        case .maintenanceRequest: return "New Maintenance Request"
+        case .statusUpdate: return "Request Status Updated"
+        case .test: return "Test Notification"
+        }
+    }
+    
+    var defaultBody: String {
+        switch self {
+        case .newPost: return "A new post has been added to the message board"
+        case .maintenanceRequest: return "A new maintenance request has been submitted"
+        case .statusUpdate: return "Your maintenance request status has been updated"
+        case .test: return "This is a test notification"
+        }
+    }
+}
+
+// MARK: - Notification Manager
+@MainActor
 class NotificationManager: NSObject, ObservableObject {
     static let shared = NotificationManager()
     
-    // Track badge count manually since getBadgeCount doesn't exist
-    private var currentBadgeCount = 0
+    // MARK: - Published Properties
+    @Published private(set) var isPermissionGranted = false
+    @Published private(set) var fcmToken: String?
+    @Published private(set) var badgeCount = 0
     
-    private override init() {
+    // MARK: - Private Properties
+    private let notificationCenter = UNUserNotificationCenter.current()
+    
+    // MARK: - Initialization
+    override private init() {
         super.init()
-        setupFirebaseMessaging()
+        setupNotifications()
+        checkPermissionStatus()
+    }
+    
+    private func setupNotifications() {
+        notificationCenter.delegate = self
+        Messaging.messaging().delegate = self
         
         // Listen for APNs token ready notification
         NotificationCenter.default.addObserver(
             self,
-            selector: #selector(apnsTokenReady),
+            selector: #selector(handleAPNsTokenReady),
             name: NSNotification.Name("APNsTokenReady"),
             object: nil
         )
     }
     
-    @objc private func apnsTokenReady() {
-        print("🔍 APNs token ready, retrying Firebase operations")
-        
-        // Wait a bit more to ensure APNs token is fully processed
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-            // Retry FCM token and topic subscription
-            Task {
-                if let token = await self.getFCMToken() {
-                    print("✅ FCM Token obtained: \(token)")
+    @objc private func handleAPNsTokenReady() {
+        Task {
+            await refreshFCMToken()
+            await subscribeToDefaultTopics()
+        }
+    }
+    
+    // MARK: - Permission Management
+    func requestPermission() {
+        notificationCenter.requestAuthorization(options: [.alert, .sound, .badge]) { [weak self] granted, error in
+            Task { @MainActor in
+                self?.isPermissionGranted = granted
+                
+                if granted {
+                    UIApplication.shared.registerForRemoteNotifications()
                 }
                 
-                // Subscribe to appropriate topic based on user role
-                if UserAuthManager.shared.isAdmin {
-                    self.subscribeToTopic("admins")
-                } else {
-                    self.subscribeToTopic("users")
+                if let error = error {
+                    print("❌ Notification permission error: \(error)")
                 }
             }
         }
     }
     
-    // MARK: - Firebase Cloud Messaging Setup
-    private func setupFirebaseMessaging() {
-        Messaging.messaging().delegate = self
-        UNUserNotificationCenter.current().delegate = self
-    }
-    
-    func requestPermission() {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in
-            if granted {
-                print("Notification permission granted")
-            } else if let error = error {
-                print("Notification permission error: \(error)")
+    private func checkPermissionStatus() {
+        notificationCenter.getNotificationSettings { [weak self] settings in
+            Task { @MainActor in
+                self?.isPermissionGranted = settings.authorizationStatus == .authorized
             }
         }
     }
     
-    func sendNewPostNotification() {
-        // Increment badge count
-        currentBadgeCount += 1
-        
+    // MARK: - Local Notifications
+    func sendLocalNotification(
+        type: NotificationType,
+        body: String? = nil,
+        delay: TimeInterval = 1
+    ) {
         let content = UNMutableNotificationContent()
-        content.title = "New Community Post"
-        content.body = "New post from management! Read now!"
+        content.title = type.title
+        content.body = body ?? type.defaultBody
         content.sound = .default
-        content.badge = NSNumber(value: currentBadgeCount)
         
-        // Create trigger for immediate delivery
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
+        badgeCount += 1
+        content.badge = NSNumber(value: badgeCount)
         
-        // Create request with unique identifier
+        content.userInfo = [
+            "type": type.rawValue,
+            "timestamp": Date().timeIntervalSince1970
+        ]
+        
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false)
         let request = UNNotificationRequest(
-            identifier: "new_post_\(UUID().uuidString)",
+            identifier: "\(type.rawValue)_\(UUID().uuidString)",
             content: content,
             trigger: trigger
         )
         
-        // Add notification request
-        UNUserNotificationCenter.current().add(request) { error in
+        notificationCenter.add(request) { error in
             if let error = error {
-                print("Error sending new post notification: \(error)")
-            } else {
-                print("New post notification sent successfully with badge count: \(self.currentBadgeCount)")
+                print("❌ Error sending notification: \(error)")
             }
         }
     }
     
-    // Test function for immediate notification (for testing purposes)
+    func sendNewPostNotification(postTitle: String? = nil) {
+        let body = postTitle != nil ? "New post: \(postTitle!)" : NotificationType.newPost.defaultBody
+        sendLocalNotification(type: .newPost, body: body)
+    }
+    
+    func sendMaintenanceRequestNotification(location: String? = nil) {
+        let body = location != nil 
+            ? "New maintenance request from Unit \(location!)" 
+            : NotificationType.maintenanceRequest.defaultBody
+        sendLocalNotification(type: .maintenanceRequest, body: body)
+    }
+    
+    func sendStatusUpdateNotification(status: String) {
+        sendLocalNotification(type: .statusUpdate, body: "Your request is now: \(status)")
+    }
+    
     func sendTestNotification() {
-        // Increment badge count
-        currentBadgeCount += 1
-        
-        let content = UNMutableNotificationContent()
-        content.title = "Test Notification"
-        content.body = "This is a test notification to verify the system works!"
-        content.sound = .default
-        content.badge = NSNumber(value: currentBadgeCount)
-        
-        // Create trigger for immediate delivery
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
-        
-        // Create request with unique identifier
-        let request = UNNotificationRequest(
-            identifier: "test_\(UUID().uuidString)",
-            content: content,
-            trigger: trigger
-        )
-        
-        // Add notification request
-        UNUserNotificationCenter.current().add(request) { error in
-            if let error = error {
-                print("Error sending test notification: \(error)")
-            } else {
-                print("Test notification sent successfully with badge count: \(self.currentBadgeCount)")
-            }
-        }
+        sendLocalNotification(type: .test)
     }
     
-    func sendMaintenanceRequestNotification() {
-        // Increment badge count
-        currentBadgeCount += 1
-        
-        let content = UNMutableNotificationContent()
-        content.title = "New Maintenance Request"
-        content.body = "New maintenance request! Check now!"
-        content.sound = .default
-        content.badge = NSNumber(value: currentBadgeCount)
-        
-        // Create trigger for immediate delivery
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
-        
-        // Create request with unique identifier
-        let request = UNNotificationRequest(
-            identifier: "maintenance_request_\(UUID().uuidString)",
-            content: content,
-            trigger: trigger
-        )
-        
-        // Add notification request
-        UNUserNotificationCenter.current().add(request) { error in
-            if let error = error {
-                print("Error sending maintenance request notification: \(error)")
-            } else {
-                print("Maintenance request notification sent successfully with badge count: \(self.currentBadgeCount)")
-            }
-        }
-    }
-    
+    // MARK: - Badge Management
     func clearBadge() {
-        currentBadgeCount = 0
-        UNUserNotificationCenter.current().setBadgeCount(0)
+        badgeCount = 0
+        notificationCenter.setBadgeCount(0)
     }
     
-    // Get current badge count for debugging
-    func getCurrentBadgeCount(completion: @escaping (Int) -> Void) {
-        completion(currentBadgeCount)
+    func decrementBadge() {
+        if badgeCount > 0 {
+            badgeCount -= 1
+            notificationCenter.setBadgeCount(badgeCount)
+        }
     }
     
-    // Clear all pending notifications (useful for testing)
+    // MARK: - Clear Notifications
     func clearAllNotifications() {
-        currentBadgeCount = 0
-        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
-        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        notificationCenter.removeAllPendingNotificationRequests()
+        notificationCenter.removeAllDeliveredNotifications()
         clearBadge()
     }
     
-    // MARK: - Firebase Cloud Messaging
-    func getFCMToken() async -> String? {
+    // MARK: - FCM Token Management
+    func refreshFCMToken() async {
         do {
             let token = try await Messaging.messaging().token()
-            return token
+            fcmToken = token
+            UserDefaults.standard.set(token, forKey: "fcmToken")
+            print("✅ FCM Token: \(token)")
         } catch {
-            print("Error getting FCM token: \(error)")
-            return nil
+            print("❌ Error getting FCM token: \(error)")
         }
     }
     
+    // MARK: - Topic Subscription
     func subscribeToTopic(_ topic: String) {
         Messaging.messaging().subscribe(toTopic: topic) { error in
             if let error = error {
-                print("Error subscribing to topic \(topic): \(error)")
+                print("❌ Error subscribing to \(topic): \(error)")
             } else {
-                print("Successfully subscribed to topic: \(topic)")
+                print("✅ Subscribed to topic: \(topic)")
             }
         }
     }
@@ -200,46 +203,116 @@ class NotificationManager: NSObject, ObservableObject {
     func unsubscribeFromTopic(_ topic: String) {
         Messaging.messaging().unsubscribe(fromTopic: topic) { error in
             if let error = error {
-                print("Error unsubscribing from topic \(topic): \(error)")
+                print("❌ Error unsubscribing from \(topic): \(error)")
             } else {
-                print("Successfully unsubscribed from topic: \(topic)")
+                print("✅ Unsubscribed from topic: \(topic)")
             }
         }
     }
-}
-
-// MARK: - MessagingDelegate
-extension NotificationManager: MessagingDelegate {
-    func messaging(_ messaging: Messaging, didReceiveRegistrationToken fcmToken: String?) {
-        print("Firebase registration token: \(String(describing: fcmToken))")
+    
+    private func subscribeToDefaultTopics() async {
+        // Subscribe to general topic
+        subscribeToTopic("all_users")
         
-        // Store the token for server communication
-        if let token = fcmToken {
-            UserDefaults.standard.set(token, forKey: "fcmToken")
+        // Subscribe to role-specific topic
+        if UserAuthManager.shared.isAdmin {
+            subscribeToTopic("admins")
+            unsubscribeFromTopic("residents")
+        } else {
+            subscribeToTopic("residents")
+            unsubscribeFromTopic("admins")
+        }
+    }
+    
+    func updateTopicSubscriptions(isAdmin: Bool) {
+        if isAdmin {
+            subscribeToTopic("admins")
+            unsubscribeFromTopic("residents")
+        } else {
+            subscribeToTopic("residents")
+            unsubscribeFromTopic("admins")
         }
     }
 }
 
 // MARK: - UNUserNotificationCenterDelegate
 extension NotificationManager: UNUserNotificationCenterDelegate {
-    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+    
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
         // Show notification even when app is in foreground
-        if #available(iOS 14.0, *) {
-            completionHandler([.banner, .sound, .badge])
-        } else {
-            completionHandler([.alert, .sound, .badge])
-        }
+        completionHandler([.banner, .sound, .badge])
     }
     
-    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
-        // Handle notification tap
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
         let userInfo = response.notification.request.content.userInfo
         
         // Log analytics event
-        Analytics.logEvent("notification_tapped", parameters: [
-            "notification_type": userInfo["type"] as? String ?? "unknown"
-        ])
+        if let type = userInfo["type"] as? String {
+            Analytics.logEvent("notification_tapped", parameters: [
+                "notification_type": type
+            ])
+        }
+        
+        // Handle different notification types
+        if let typeString = userInfo["type"] as? String,
+           let type = NotificationType(rawValue: typeString) {
+            Task { @MainActor in
+                handleNotificationTap(type: type, userInfo: userInfo)
+            }
+        }
         
         completionHandler()
     }
+    
+    @MainActor
+    private func handleNotificationTap(type: NotificationType, userInfo: [AnyHashable: Any]) {
+        // Handle navigation based on notification type
+        switch type {
+        case .newPost:
+            // Navigate to bulletin board
+            NotificationCenter.default.post(name: .navigateToBulletinBoard, object: nil)
+        case .maintenanceRequest:
+            // Navigate to maintenance requests (admin)
+            NotificationCenter.default.post(name: .navigateToMaintenanceRequests, object: nil)
+        case .statusUpdate:
+            // Navigate to maintenance view
+            NotificationCenter.default.post(name: .navigateToMaintenance, object: nil)
+        case .test:
+            break
+        }
+    }
+}
+
+// MARK: - MessagingDelegate
+extension NotificationManager: MessagingDelegate {
+    
+    nonisolated func messaging(_ messaging: Messaging, didReceiveRegistrationToken fcmToken: String?) {
+        guard let token = fcmToken else { return }
+        
+        Task { @MainActor in
+            self.fcmToken = token
+            UserDefaults.standard.set(token, forKey: "fcmToken")
+            print("✅ FCM Token refreshed: \(token)")
+            
+            // Save token to Firebase for the current user
+            if let userId = UserAuthManager.shared.currentUser?.id.uuidString {
+                try? await FirebaseService.shared.saveFCMToken(token, userId: userId)
+            }
+        }
+    }
+}
+
+// MARK: - Navigation Notifications
+extension Notification.Name {
+    static let navigateToBulletinBoard = Notification.Name("navigateToBulletinBoard")
+    static let navigateToMaintenanceRequests = Notification.Name("navigateToMaintenanceRequests")
+    static let navigateToMaintenance = Notification.Name("navigateToMaintenance")
 }

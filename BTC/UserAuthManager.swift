@@ -3,6 +3,7 @@
 //  BTC
 //
 //  Created by Alex Rolland on 9/2/25.
+//  Optimized with cleaner authentication flow and better state management
 //
 
 import Foundation
@@ -10,357 +11,316 @@ import SwiftUI
 import Firebase
 import FirebaseAuth
 
-// MARK: - User Model
-struct User: Codable, Identifiable, Hashable {
-    let id: UUID
-    let phoneNumber: String
-    let isAdmin: Bool
-    let isVerified: Bool
-    let dateCreated: Date
-    let lastLogin: Date
+// MARK: - Authentication State
+enum AuthenticationState: Equatable {
+    case unknown
+    case unauthenticated
+    case sendingCode
+    case awaitingCode        // Waiting for user to enter verification code
+    case verifyingCode
+    case authenticated(User)
     
-    init(phoneNumber: String) {
-        self.id = UUID()
-        self.phoneNumber = phoneNumber
-        self.isAdmin = AdminConfig.isAdminPhoneNumber(phoneNumber)
-        self.isVerified = false
-        self.dateCreated = Date()
-        self.lastLogin = Date()
+    var isAuthenticated: Bool {
+        if case .authenticated = self { return true }
+        return false
     }
     
-    init(phoneNumber: String, isAdmin: Bool, isVerified: Bool, dateCreated: Date, lastLogin: Date) {
-        self.id = UUID()
-        self.phoneNumber = phoneNumber
-        self.isAdmin = isAdmin
-        self.isVerified = isVerified
-        self.dateCreated = dateCreated
-        self.lastLogin = lastLogin
-    }
-    
-    var displayName: String {
-        return "User (\(phoneNumber.suffix(4)))"
+    var isLoading: Bool {
+        switch self {
+        case .sendingCode, .verifyingCode:
+            return true
+        default:
+            return false
+        }
     }
 }
 
 // MARK: - User Authentication Manager
+@MainActor
 class UserAuthManager: ObservableObject {
     static let shared = UserAuthManager()
     
-    @Published var currentUser: User?
-    @Published var isLoggedIn: Bool = false
-    @Published var isAdmin: Bool = false
-    @Published var hasCompletedVerification: Bool = false
-    @Published var verificationId: String?
+    // MARK: - Published Properties
+    @Published private(set) var authState: AuthenticationState = .unknown
+    @Published private(set) var currentUser: User?
+    @Published private(set) var lastError: String?
+    @Published private(set) var verificationId: String?
     
-    private let auth = Auth.auth()
+    // Computed properties
+    var isAuthenticated: Bool { authState.isAuthenticated }
+    var isAdmin: Bool { currentUser?.isAdmin ?? false }
+    var isLoading: Bool { authState.isLoading }
+    
+    var hasCompletedVerification: Bool {
+        if case .authenticated = authState { return true }
+        return false
+    }
+    
+    // MARK: - Dependencies
     private let firebaseService = FirebaseService.shared
-    private let currentUserKey = "currentUser"
-    private let verificationKey = "hasCompletedVerification"
+    private let auth = Auth.auth()
     
+    // MARK: - Storage Keys
+    private enum StorageKeys {
+        static let currentUser = "btc_auth_current_user"
+        static let hasCompletedVerification = "btc_auth_verified"
+    }
+    
+    // MARK: - Configuration
+    #if DEBUG
+    static let isTestMode = false // Set to false for production
+    #else
+    static let isTestMode = false
+    #endif
+    
+    // MARK: - Initialization
     private init() {
         setupAuthStateListener()
-        loadUserData()
-        
-        // For v1 testing: Auto-initialize test user if no user exists
-        if currentUser == nil {
-            initializeTestUser()
-        }
+        loadPersistedUser()
     }
     
-    // MARK: - Test User Initialization (for v1 testing without phone verification)
-    private func initializeTestUser() {
-        // Create a test user without phone verification
-        let testPhoneNumber = "+15550000000" // Test phone number
-        let user = User(phoneNumber: testPhoneNumber)
-        currentUser = user
-        isLoggedIn = true
-        isAdmin = user.isAdmin
-        hasCompletedVerification = true // Skip verification for testing
-        saveUserData()
-        print("✅ Test user initialized: \(user.displayName)")
-    }
-    
-    // MARK: - Firebase Auth State Listener
+    // MARK: - Auth State Listener
     private func setupAuthStateListener() {
-        _ = auth.addStateDidChangeListener { [weak self] _, user in
-            DispatchQueue.main.async {
-                if let firebaseUser = user {
-                    self?.handleFirebaseUser(firebaseUser)
-                } else {
-                    self?.handleUserSignOut()
+        auth.addStateDidChangeListener { [weak self] _, firebaseUser in
+            Task { @MainActor in
+                if let firebaseUser = firebaseUser {
+                    print("🔄 Auth state changed: User signed in - \(firebaseUser.uid)")
+                    print("🔄 Phone number: \(firebaseUser.phoneNumber ?? "nil")")
+                    await self?.handleFirebaseAuthentication(firebaseUser)
+                } else if self?.authState != .unknown {
+                    print("🔄 Auth state changed: User signed out")
+                    self?.handleSignOut()
                 }
             }
         }
     }
     
-    private func handleFirebaseUser(_ firebaseUser: FirebaseAuth.User) {
+    private func handleFirebaseAuthentication(_ firebaseUser: FirebaseAuth.User) async {
+        print("👤 Handling Firebase authentication...")
         let phoneNumber = firebaseUser.phoneNumber ?? ""
-        let isAdminUser = AdminConfig.adminPhoneNumbers.contains(phoneNumber)
+        
+        // Check if user is admin
+        var isAdmin = false
+        do {
+            isAdmin = try await firebaseService.isAdminPhoneNumber(phoneNumber)
+            print("👤 Admin check from Firebase: \(isAdmin)")
+        } catch {
+            print("⚠️ Could not check admin status: \(error)")
+            // Fall back to local check
+            isAdmin = AdminConfig.isAdminPhoneNumber(phoneNumber)
+            print("👤 Admin check from local config: \(isAdmin)")
+        }
         
         let user = User(
             phoneNumber: phoneNumber,
-            isAdmin: isAdminUser,
+            isAdmin: isAdmin,
             isVerified: true,
             dateCreated: firebaseUser.metadata.creationDate ?? Date(),
-            lastLogin: firebaseUser.metadata.lastSignInDate ?? Date()
+            lastLogin: Date()
         )
         
         currentUser = user
-        isLoggedIn = true
-        isAdmin = user.isAdmin
-        hasCompletedVerification = true
+        authState = .authenticated(user)
+        persistUser(user)
+        print("✅ User authenticated: \(user.phoneNumber), isAdmin: \(user.isAdmin)")
         
-        saveUserData()
+        // Update user in Firebase
+        try? await firebaseService.saveUser(user)
     }
     
-    private func handleUserSignOut() {
+    private func handleSignOut() {
         currentUser = nil
-        isLoggedIn = false
-        isAdmin = false
-        hasCompletedVerification = false
+        authState = .unauthenticated
         verificationId = nil
+        clearPersistedUser()
     }
     
-    // MARK: - Authentication Flow
-    func startVerification(phoneNumber: String) {
-        // Create user with phone number
-        let user = User(phoneNumber: phoneNumber)
-        currentUser = user
-        isAdmin = user.isAdmin
-    }
-    
-    func logout() {
+    // MARK: - Phone Authentication
+    func sendVerificationCode(to phoneNumber: String) async -> Bool {
+        lastError = nil
+        authState = .sendingCode
+        
+        let formattedPhone = formatPhoneNumber(phoneNumber)
+        print("📱 Sending verification code to: \(formattedPhone)")
+        
+        guard isValidPhoneNumber(formattedPhone) else {
+            lastError = "Please enter a valid phone number"
+            authState = .unauthenticated
+            print("❌ Invalid phone number format")
+            return false
+        }
+        
         do {
-            try auth.signOut()
-            // Firebase auth state listener will handle the rest
+            let id = try await firebaseService.sendVerificationCode(to: formattedPhone)
+            verificationId = id
+            authState = .awaitingCode  // Changed from .authenticating
+            print("✅ Verification ID received: \(id)")
+            return true
         } catch {
-            print("Error signing out: \(error.localizedDescription)")
-            // Fallback to manual logout
-            handleUserSignOut()
-            clearUserData()
+            lastError = parseAuthError(error)
+            authState = .unauthenticated
+            print("❌ Send verification error: \(error)")
+            return false
         }
     }
     
-    // MARK: - Firebase SMS Verification (Following Firebase Documentation)
-    func sendSMSVerification(to phoneNumber: String, completion: @escaping (Bool) -> Void) {
-        print("🔍 Starting SMS verification for: \(phoneNumber)")
+    func verifyCode(_ code: String) async -> Bool {
+        print("🔐 Verifying code: \(code)")
+        print("🔐 Verification ID: \(String(describing: verificationId))")
         
-        let formattedPhone = formatPhoneNumber(phoneNumber)
-        print("🔍 Formatted phone: \(formattedPhone)")
+        guard let verificationId = verificationId else {
+            lastError = "No verification in progress"
+            print("❌ No verification ID stored!")
+            return false
+        }
         
-        // Validate phone number format
-        guard isValidPhoneNumber(formattedPhone) else {
-            print("❌ Invalid phone number format")
-            completion(false)
+        guard code.count == 6, code.allSatisfy({ $0.isNumber }) else {
+            lastError = "Please enter a valid 6-digit code"
+            print("❌ Invalid code format")
+            return false
+        }
+        
+        lastError = nil
+        authState = .verifyingCode
+        
+        do {
+            print("🔐 Calling Firebase verifyCode...")
+            let user = try await firebaseService.verifyCode(code, verificationID: verificationId)
+            print("✅ Firebase verification successful! User: \(user.uid)")
+            // Auth state listener will handle the rest
+            return true
+        } catch {
+            lastError = parseAuthError(error)
+            authState = .awaitingCode  // Changed from .authenticating
+            print("❌ Verification error: \(error)")
+            return false
+        }
+    }
+    
+    func signOut() {
+        do {
+            try firebaseService.signOut()
+        } catch {
+            print("❌ Error signing out: \(error)")
+        }
+        handleSignOut()
+    }
+    
+    // MARK: - Test Mode (for development without phone auth)
+    func signInAsTestUser(isAdmin: Bool = false) {
+        guard Self.isTestMode else {
+            print("⚠️ Test mode is disabled")
             return
         }
         
-        print("✅ Phone number validation passed")
+        let testPhone = isAdmin ? "+15550000001" : "+15550000000"
+        let user = User(
+            phoneNumber: testPhone,
+            isAdmin: isAdmin,
+            isVerified: true
+        )
         
-        // Check if APNs token is available
-        if UIApplication.shared.isRegisteredForRemoteNotifications {
-            print("✅ App is registered for remote notifications")
-        } else {
-            print("⚠️ App is not registered for remote notifications - this may cause issues")
-        }
-        
-        // Get Phone Auth Provider
-        let phoneProvider = PhoneAuthProvider.provider()
-        print("🔍 Phone provider obtained")
-        
-        // Use the basic verifyPhoneNumber method as per Firebase documentation
-        print("🔍 Calling verifyPhoneNumber...")
-        
-        // Add a delay to ensure Firebase is fully initialized and APNs token is set
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
-            // Check if Firebase Auth is ready
-            guard Auth.auth().app != nil else {
-                print("❌ Firebase Auth not initialized")
-                completion(false)
-                return
-            }
-            
-            // Check if APNs token is available
-            guard UIApplication.shared.isRegisteredForRemoteNotifications else {
-                print("❌ APNs token not available")
-                completion(false)
-                return
-            }
-            
-            // Additional check: ensure we wait for the APNs token to be processed
-            print("🔍 Waiting for APNs token to be processed by Firebase...")
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-                self.attemptSMSVerification(formattedPhone: formattedPhone, phoneProvider: phoneProvider, completion: completion)
-            }
-        }
+        currentUser = user
+        authState = .authenticated(user)
+        persistUser(user)
     }
     
-    private func attemptSMSVerification(formattedPhone: String, phoneProvider: PhoneAuthProvider, completion: @escaping (Bool) -> Void) {
-        print("🔍 Attempting SMS verification with proper APNs token")
+    // MARK: - Helper Methods
+    private func formatPhoneNumber(_ phoneNumber: String) -> String {
+        let digits = phoneNumber.filter { $0.isNumber }
         
-        // Try without UI delegate first
-        phoneProvider.verifyPhoneNumber(formattedPhone, uiDelegate: nil) { [weak self] verificationID, error in
-            DispatchQueue.main.async {
-                if let error = error {
-                    print("❌ Error sending SMS: \(error.localizedDescription)")
-                    print("❌ Error code: \(error._code)")
-                    print("❌ Error domain: \(error._domain)")
-                    
-                    // Check if it's the notification forwarding error
-                    if error._code == 17054 {
-                        print("❌ This is the notification forwarding error - APNs token may not be properly set")
-                        print("🔍 Trying alternative approach...")
-                        
-                        // Try with a custom UI delegate as fallback
-                        let customUIDelegate = CustomAuthUIDelegate()
-                        phoneProvider.verifyPhoneNumber(formattedPhone, uiDelegate: customUIDelegate) { [weak self] verificationID, error in
-                            DispatchQueue.main.async {
-                                if let error = error {
-                                    print("❌ Error with custom UI delegate: \(error.localizedDescription)")
-                                    completion(false)
-                                    return
-                                }
-                                
-                                guard let verificationID = verificationID else {
-                                    print("❌ No verification ID returned with custom UI delegate")
-                                    completion(false)
-                                    return
-                                }
-                                
-                                self?.verificationId = verificationID
-                                print("✅ SMS sent successfully with custom UI delegate: \(verificationID)")
-                                completion(true)
-                            }
-                        }
-                        return
-                    }
-                    
-                    completion(false)
-                    return
-                }
-                
-                guard let verificationID = verificationID else {
-                    print("❌ No verification ID returned")
-                    completion(false)
-                    return
-                }
-                
-                self?.verificationId = verificationID
-                print("✅ SMS sent successfully with verification ID: \(verificationID)")
-                completion(true)
-            }
+        // Already has country code
+        if phoneNumber.hasPrefix("+") {
+            return phoneNumber.filter { $0.isNumber || $0 == "+" }
         }
+        
+        // US number without country code
+        if digits.count == 10 {
+            return "+1\(digits)"
+        }
+        
+        // Has country code but missing +
+        if digits.count == 11 && digits.hasPrefix("1") {
+            return "+\(digits)"
+        }
+        
+        // Default to adding +1
+        return "+1\(digits)"
     }
     
     private func isValidPhoneNumber(_ phone: String) -> Bool {
-        // More comprehensive phone number validation
-        let cleaned = phone.replacingOccurrences(of: "[^0-9+]", with: "", options: .regularExpression)
-        return cleaned.count >= 10 && cleaned.hasPrefix("+") && cleaned.count <= 15
+        let cleaned = phone.filter { $0.isNumber || $0 == "+" }
+        return cleaned.hasPrefix("+") && cleaned.count >= 11 && cleaned.count <= 15
     }
     
-    func verifySMSCode(_ code: String, completion: @escaping (Bool) -> Void) {
-        guard let verificationId = verificationId else {
-            print("❌ No verification ID available")
-            completion(false)
-            return
-        }
+    private func parseAuthError(_ error: Error) -> String {
+        let nsError = error as NSError
         
-        let phoneProvider = PhoneAuthProvider.provider()
-        let credential = phoneProvider.credential(withVerificationID: verificationId, verificationCode: code)
-        
-        auth.signIn(with: credential) { result, error in
-            DispatchQueue.main.async {
-                if let error = error {
-                    print("Error verifying SMS code: \(error.localizedDescription)")
-                    completion(false)
-                    return
-                }
-                
-                // Firebase auth state listener will handle the rest
-                print("SMS code verified successfully")
-                completion(true)
-            }
+        switch nsError.code {
+        case AuthErrorCode.invalidPhoneNumber.rawValue:
+            return "Invalid phone number format"
+        case AuthErrorCode.quotaExceeded.rawValue:
+            return "Too many requests. Please try again later"
+        case AuthErrorCode.invalidVerificationCode.rawValue:
+            return "Invalid verification code"
+        case AuthErrorCode.sessionExpired.rawValue:
+            return "Verification session expired. Please request a new code"
+        case AuthErrorCode.networkError.rawValue:
+            return "Network error. Please check your connection"
+        case 17054: // Missing APNs token error
+            return "Push notifications not configured. Please try again"
+        default:
+            return error.localizedDescription
         }
     }
     
-    private func formatPhoneNumber(_ phoneNumber: String) -> String {
-        let digits = phoneNumber.filter(\.isNumber)
-        
-        // For US phone numbers, automatically add +1
-        if digits.count == 10 {
-            return "+1\(digits)"
-        } else if digits.hasPrefix("1") && digits.count == 11 {
-            return "+\(digits)"
-        } else if phoneNumber.hasPrefix("+") {
-            return phoneNumber
-        } else {
-            // Default to +1 for any other format
-            return "+1\(digits)"
-        }
-    }
-    
-    // MARK: - Data Persistence
-    private func loadUserData() {
-        // Load current user
-        if let data = UserDefaults.standard.data(forKey: currentUserKey),
+    // MARK: - Persistence
+    private func loadPersistedUser() {
+        if let data = UserDefaults.standard.data(forKey: StorageKeys.currentUser),
            let user = try? JSONDecoder().decode(User.self, from: data) {
             currentUser = user
-            isLoggedIn = true
-            isAdmin = user.isAdmin
+            
+            // If we have a persisted user but Firebase auth is not active,
+            // set to authenticated for offline access
+            if auth.currentUser == nil && Self.isTestMode {
+                authState = .authenticated(user)
+            } else if auth.currentUser == nil {
+                authState = .unauthenticated
+            }
+        } else {
+            authState = .unauthenticated
         }
-        
-        // Load verification status
-        hasCompletedVerification = UserDefaults.standard.bool(forKey: verificationKey)
     }
     
-    private func saveUserData() {
-        // Save current user
-        if let user = currentUser,
-           let data = try? JSONEncoder().encode(user) {
-            UserDefaults.standard.set(data, forKey: currentUserKey)
+    private func persistUser(_ user: User) {
+        if let encoded = try? JSONEncoder().encode(user) {
+            UserDefaults.standard.set(encoded, forKey: StorageKeys.currentUser)
+            UserDefaults.standard.set(true, forKey: StorageKeys.hasCompletedVerification)
         }
-        
-        // Save verification status
-        UserDefaults.standard.set(hasCompletedVerification, forKey: verificationKey)
-    } 
+    }
     
-    private func clearUserData() {
-        UserDefaults.standard.removeObject(forKey: currentUserKey)
-        UserDefaults.standard.removeObject(forKey: verificationKey)
+    private func clearPersistedUser() {
+        UserDefaults.standard.removeObject(forKey: StorageKeys.currentUser)
+        UserDefaults.standard.removeObject(forKey: StorageKeys.hasCompletedVerification)
     }
 }
 
-// MARK: - Custom Auth UI Delegate
-class CustomAuthUIDelegate: NSObject, AuthUIDelegate {
-    func present(_ viewControllerToPresent: UIViewController, animated flag: Bool, completion: (() -> Void)? = nil) {
-        print("🔍 CustomAuthUIDelegate.present called")
-        
-        // Get the current window and present the view controller
-        guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-              let window = windowScene.windows.first,
-              let rootViewController = window.rootViewController else {
-            print("❌ Failed to get root view controller for presentation")
-            completion?()
-            return
-        }
-        
-        print("✅ Presenting view controller")
-        rootViewController.present(viewControllerToPresent, animated: flag, completion: completion)
+// MARK: - Admin Configuration (Local Fallback)
+struct AdminConfig {
+    // Local fallback admin phone numbers
+    // In production, this should be loaded from Firebase
+    private static let localAdminPhoneNumbers: Set<String> = [
+        "+1234567890",  // Replace with actual admin numbers
+        "+1234567891"
+    ]
+    
+    static func isAdminPhoneNumber(_ phoneNumber: String) -> Bool {
+        // Normalize phone number for comparison
+        let normalized = phoneNumber.filter { $0.isNumber || $0 == "+" }
+        return localAdminPhoneNumbers.contains(normalized)
     }
     
-    func dismiss(animated flag: Bool, completion: (() -> Void)? = nil) {
-        print("🔍 CustomAuthUIDelegate.dismiss called")
-        
-        // Get the current window and dismiss
-        guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-              let window = windowScene.windows.first,
-              let rootViewController = window.rootViewController else {
-            print("❌ Failed to get root view controller for dismissal")
-            completion?()
-            return
-        }
-        
-        rootViewController.dismiss(animated: flag, completion: completion)
+    static var formattedAdminNumbers: [String] {
+        Array(localAdminPhoneNumbers).sorted()
     }
 }
-

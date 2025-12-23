@@ -3,6 +3,7 @@
 //  BTC
 //
 //  Created by Alex Rolland on 9/2/25.
+//  Optimized with cleaner admin dashboard and better organization
 //
 
 import SwiftUI
@@ -10,53 +11,385 @@ import SwiftUI
 struct AdminView: View {
     @EnvironmentObject var dataManager: DataManager
     @EnvironmentObject var userAuth: UserAuthManager
+    @State private var showingSignOutAlert = false
     
     var body: some View {
         NavigationView {
             VStack(spacing: 0) {
-                // Header
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Image(systemName: userAuth.isAdmin ? "person.badge.shield.checkmark" : "person.circle")
-                            .font(.title2)
-                            .foregroundColor(AppTheme.primaryPurple)
-                        Text(userAuth.isAdmin ? "Admin Panel" : "Contact Management")
-                            .font(.largeTitle)
-                            .fontWeight(.bold)
-                    }
-                    
-                    Text(userAuth.isAdmin ? 
-                         "Manage announcements and community posts" : 
-                         "Get help and contact management")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding()
-                .background(Color(.systemBackground))
+                PageHeader(
+                    title: userAuth.isAdmin ? "Admin Panel" : "Contact Management",
+                    subtitle: userAuth.isAdmin
+                        ? "Manage announcements and community posts"
+                        : "Get help and contact management",
+                    icon: userAuth.isAdmin ? "person.badge.shield.checkmark" : "person.circle"
+                )
                 
-                // Content
                 if userAuth.isAdmin {
-                    AdminDashboardView()
+                    AdminDashboardView(showingSignOutAlert: $showingSignOutAlert)
                 } else {
-                    ContactManagementView()
+                    ContactManagementView(showingSignOutAlert: $showingSignOutAlert)
                 }
             }
             .navigationBarHidden(true)
+            .alert("Sign Out", isPresented: $showingSignOutAlert) {
+                Button("Cancel", role: .cancel) { }
+                Button("Sign Out", role: .destructive) {
+                    userAuth.signOut()
+                }
+            } message: {
+                Text("Are you sure you want to sign out?")
+            }
         }
     }
 }
 
-struct ContactManagementView: View {
+// MARK: - Admin Dashboard View
+struct AdminDashboardView: View {
+    @EnvironmentObject var dataManager: DataManager
     @EnvironmentObject var userAuth: UserAuthManager
+    @Binding var showingSignOutAlert: Bool
+    @State private var showingAddPost = false
+    @State private var showingManagePosts = false
+    @State private var showingMaintenanceRequests = false
+    @State private var showingSettings = false
+    
+    private var stats: DashboardStatistics {
+        dataManager.statistics
+    }
     
     var body: some View {
         ScrollView {
-            VStack(spacing: 32) {
+            VStack(spacing: AppTheme.Spacing.lg) {
+                // Welcome Section
+                WelcomeCard(user: userAuth.currentUser)
+                
+                // Quick Stats
+                QuickStatsGrid(stats: stats)
+                
+                // Quick Actions
+                QuickActionsSection(
+                    showingAddPost: $showingAddPost,
+                    showingManagePosts: $showingManagePosts,
+                    showingMaintenanceRequests: $showingMaintenanceRequests,
+                    showingSettings: $showingSettings
+                )
+                
+                // Recent Activity
+                RecentActivitySection()
+                
+                // Sign Out Button
+                SignOutButton(showingAlert: $showingSignOutAlert)
+                    .padding(.top, AppTheme.Spacing.md)
+            }
+            .padding()
+        }
+        .sheet(isPresented: $showingAddPost) {
+            AddPostView()
+        }
+        .sheet(isPresented: $showingManagePosts) {
+            ManagePostsView()
+        }
+        .sheet(isPresented: $showingMaintenanceRequests) {
+            MaintenanceRequestsView()
+        }
+        .sheet(isPresented: $showingSettings) {
+            AdminSettingsView()
+        }
+    }
+}
+
+// MARK: - Welcome Card
+struct WelcomeCard: View {
+    let user: User?
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.xs) {
+            Text("Welcome, Administrator")
+                .font(.title2)
+                .fontWeight(.bold)
+            
+            if let user = user {
+                Text("Logged in as: \(user.displayName)")
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+            }
+            
+            Text("Manage your community message board")
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding()
+        .background(AppTheme.gradientPurple)
+        .foregroundColor(.white)
+        .cornerRadius(AppTheme.Radius.md)
+    }
+}
+
+// MARK: - Quick Stats Grid
+struct QuickStatsGrid: View {
+    let stats: DashboardStatistics
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.sm) {
+            Text("Quick Stats")
+                .font(.headline)
+                .fontWeight(.semibold)
+            
+            LazyVGrid(columns: [
+                GridItem(.flexible()),
+                GridItem(.flexible()),
+                GridItem(.flexible())
+            ], spacing: AppTheme.Spacing.sm) {
+                StatCard(
+                    title: "Pending",
+                    value: "\(stats.pendingCount)",
+                    icon: "clock.fill",
+                    color: AppTheme.pendingYellow
+                )
+                
+                StatCard(
+                    title: "In Progress",
+                    value: "\(stats.inProgressCount)",
+                    icon: "wrench.fill",
+                    color: AppTheme.inProgressBlue
+                )
+                
+                StatCard(
+                    title: "Completed",
+                    value: "\(stats.completedCount)",
+                    icon: "checkmark.circle.fill",
+                    color: AppTheme.completedGreen
+                )
+            }
+        }
+    }
+}
+
+struct StatCard: View {
+    let title: String
+    let value: String
+    let icon: String
+    let color: Color
+    
+    var body: some View {
+        VStack(spacing: AppTheme.Spacing.xs) {
+            Image(systemName: icon)
+                .font(.title2)
+                .foregroundColor(color)
+            
+            Text(value)
+                .font(.title)
+                .fontWeight(.bold)
+            
+            Text(title)
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding()
+        .background(Color(.systemGray6))
+        .cornerRadius(AppTheme.Radius.sm)
+    }
+}
+
+// MARK: - Quick Actions Section
+struct QuickActionsSection: View {
+    @Binding var showingAddPost: Bool
+    @Binding var showingManagePosts: Bool
+    @Binding var showingMaintenanceRequests: Bool
+    @Binding var showingSettings: Bool
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.sm) {
+            Text("Quick Actions")
+                .font(.headline)
+                .fontWeight(.semibold)
+            
+            VStack(spacing: AppTheme.Spacing.sm) {
+                ActionButton(
+                    title: "Add New Post",
+                    subtitle: "Create a new community announcement",
+                    icon: "plus.circle.fill",
+                    color: AppTheme.primaryPurple
+                ) {
+                    showingAddPost = true
+                }
+                
+                ActionButton(
+                    title: "Manage Posts",
+                    subtitle: "Edit or delete existing posts",
+                    icon: "list.bullet.rectangle",
+                    color: AppTheme.updateBlue
+                ) {
+                    showingManagePosts = true
+                }
+                
+                ActionButton(
+                    title: "Maintenance Requests",
+                    subtitle: "View and manage maintenance requests",
+                    icon: "wrench.and.screwdriver.fill",
+                    color: AppTheme.highPriorityOrange
+                ) {
+                    showingMaintenanceRequests = true
+                }
+                
+                ActionButton(
+                    title: "Settings",
+                    subtitle: "Manage contact info and admin access",
+                    icon: "gearshape.fill",
+                    color: .gray
+                ) {
+                    showingSettings = true
+                }
+            }
+        }
+    }
+}
+
+struct ActionButton: View {
+    let title: String
+    let subtitle: String
+    let icon: String
+    let color: Color
+    let action: () -> Void
+    
+    var body: some View {
+        Button(action: action) {
+            HStack {
+                Image(systemName: icon)
+                    .font(.title2)
+                    .foregroundColor(color)
+                    .frame(width: 40)
+                
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.headline)
+                        .foregroundColor(.primary)
+                    
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                
                 Spacer()
                 
+                Image(systemName: "chevron.right")
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+            }
+            .padding()
+            .background(Color(.systemBackground))
+            .cornerRadius(AppTheme.Radius.md)
+            .overlay(
+                RoundedRectangle(cornerRadius: AppTheme.Radius.md)
+                    .stroke(Color(.systemGray4), lineWidth: 1)
+            )
+        }
+        .buttonStyle(PlainButtonStyle())
+    }
+}
+
+// MARK: - Recent Activity Section
+struct RecentActivitySection: View {
+    @EnvironmentObject var dataManager: DataManager
+    
+    private var recentRequests: [MaintenanceRequest] {
+        Array(dataManager.maintenanceRequests.prefix(3))
+    }
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.sm) {
+            Text("Recent Requests")
+                .font(.headline)
+                .fontWeight(.semibold)
+            
+            if recentRequests.isEmpty {
+                Text("No recent requests")
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding()
+            } else {
+                ForEach(recentRequests) { request in
+                    RecentRequestCard(request: request)
+                }
+            }
+        }
+    }
+}
+
+struct RecentRequestCard: View {
+    let request: MaintenanceRequest
+    
+    var body: some View {
+        HStack {
+            Circle()
+                .fill(request.status.color)
+                .frame(width: 10, height: 10)
+            
+            VStack(alignment: .leading, spacing: 2) {
+                Text(request.name)
+                    .font(.subheadline)
+                    .fontWeight(.medium)
+                
+                Text("Unit \(request.location) • \(request.issueType.displayName)")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            
+            Spacer()
+            
+            Text(request.status.displayName)
+                .appBadge(color: request.status.color, size: .small)
+        }
+        .padding()
+        .background(Color(.systemGray6))
+        .cornerRadius(AppTheme.Radius.sm)
+    }
+}
+
+// MARK: - Contact Management View (for non-admins)
+struct ContactManagementView: View {
+    @EnvironmentObject var userAuth: UserAuthManager
+    @EnvironmentObject var dataManager: DataManager
+    @Binding var showingSignOutAlert: Bool
+    
+    private var formattedPhone: String {
+        let phone = dataManager.appSettings.contactPhone
+        let digits = phone.filter { $0.isNumber }
+        
+        // Format as +1 (XXX) XXX-XXXX
+        if digits.count == 11, digits.hasPrefix("1") {
+            let areaCode = digits.dropFirst().prefix(3)
+            let prefix = digits.dropFirst(4).prefix(3)
+            let line = digits.suffix(4)
+            return "+1 (\(areaCode)) \(prefix)-\(line)"
+        } else if digits.count == 10 {
+            let areaCode = digits.prefix(3)
+            let prefix = digits.dropFirst(3).prefix(3)
+            let line = digits.suffix(4)
+            return "+1 (\(areaCode)) \(prefix)-\(line)"
+        }
+        return phone
+    }
+    
+    private var dialablePhone: String {
+        let digits = dataManager.appSettings.contactPhone.filter { $0.isNumber }
+        if digits.count == 10 {
+            return "+1\(digits)"
+        } else if digits.count == 11, digits.hasPrefix("1") {
+            return "+\(digits)"
+        }
+        return dataManager.appSettings.contactPhone
+    }
+    
+    var body: some View {
+        ScrollView {
+            VStack(spacing: AppTheme.Spacing.xl) {
                 // Welcome Section
-                VStack(spacing: 16) {
+                VStack(spacing: AppTheme.Spacing.md) {
                     Image(systemName: "person.circle.fill")
                         .font(.system(size: 80))
                         .foregroundColor(AppTheme.primaryPurple)
@@ -75,121 +408,104 @@ struct ContactManagementView: View {
                         .font(.body)
                         .foregroundColor(.secondary)
                         .multilineTextAlignment(.center)
-                        .padding(.horizontal)
                 }
                 
                 // Contact Options
-                VStack(spacing: 16) {
-                    // Primary Contact Button
-                    Button(action: {
-                        if let url = URL(string: "tel:+1234567890") {
+                VStack(spacing: AppTheme.Spacing.md) {
+                    ContactButton(
+                        icon: "phone.fill",
+                        title: "Call Management",
+                        subtitle: formattedPhone,
+                        isPrimary: true
+                    ) {
+                        if let url = URL(string: "tel:\(dialablePhone)") {
                             UIApplication.shared.open(url)
                         }
-                    }) {
-                        HStack {
-                            Image(systemName: "phone.fill")
-                                .font(.title2)
-                            VStack(alignment: .leading) {
-                                Text("Call Management")
-                                    .font(.headline)
-                                    .fontWeight(.semibold)
-                                Text("+1 (234) 567-8900")
-                                    .font(.subheadline)
-                                    .foregroundColor(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "arrow.right.circle.fill")
-                                .font(.title2)
-                        }
-                        .foregroundColor(.white)
-                        .padding()
-                        .background(AppTheme.primaryPurple)
-                        .cornerRadius(16)
                     }
                     
-                    // Secondary Contact Options
-                    VStack(spacing: 12) {
-                        ContactOptionButton(
-                            icon: "envelope.fill",
-                            title: "Email Management",
-                            subtitle: "management@varsitytownhomes.com",
-                            action: {
-                                if let url = URL(string: "mailto:management@varsitytownhomes.com") {
-                                    UIApplication.shared.open(url)
-                                }
-                            }
-                        )
-                        
+                    ContactButton(
+                        icon: "envelope.fill",
+                        title: "Email Management",
+                        subtitle: dataManager.appSettings.contactEmail,
+                        isPrimary: false
+                    ) {
+                        if let url = URL(string: "mailto:\(dataManager.appSettings.contactEmail)") {
+                            UIApplication.shared.open(url)
+                        }
                     }
                 }
-                .padding(.horizontal)
                 
                 // Help Information
-                VStack(spacing: 12) {
-                    Text("Common Issues")
-                        .font(.headline)
-                        .fontWeight(.semibold)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    
-                    VStack(spacing: 8) {
-                        HelpItem(text: "Maintenance requests")
-                        HelpItem(text: "Community announcements")
-                        HelpItem(text: "Account questions")
-                        HelpItem(text: "General inquiries")
-                    }
-                }
-                .padding()
-                .background(Color(.systemGray6))
-                .cornerRadius(12)
-                .padding(.horizontal)
+                HelpSection()
                 
-                Spacer()
+                // Sign Out Button
+                SignOutButton(showingAlert: $showingSignOutAlert)
+                    .padding(.top, AppTheme.Spacing.md)
             }
             .padding()
+        }
+        .task {
+            // Load settings when view appears
+            _ = await dataManager.loadAppSettings()
         }
     }
 }
 
-struct ContactOptionButton: View {
+struct ContactButton: View {
     let icon: String
     let title: String
     let subtitle: String
+    let isPrimary: Bool
     let action: () -> Void
     
     var body: some View {
         Button(action: action) {
             HStack {
                 Image(systemName: icon)
-                    .font(.title3)
-                    .foregroundColor(AppTheme.primaryPurple)
-                    .frame(width: 30)
+                    .font(.title2)
                 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading) {
                     Text(title)
                         .font(.headline)
-                        .fontWeight(.medium)
-                        .foregroundColor(.primary)
-                    
                     Text(subtitle)
                         .font(.subheadline)
-                        .foregroundColor(.secondary)
+                        .opacity(0.8)
                 }
                 
                 Spacer()
                 
-                Image(systemName: "arrow.right")
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
+                Image(systemName: "arrow.right.circle.fill")
+                    .font(.title2)
             }
+            .foregroundColor(isPrimary ? .white : AppTheme.primaryPurple)
             .padding()
-            .background(Color(.systemBackground))
-            .cornerRadius(12)
+            .background(isPrimary ? AppTheme.primaryPurple : Color.clear)
+            .cornerRadius(AppTheme.Radius.md)
             .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(Color(.systemGray4), lineWidth: 1)
+                RoundedRectangle(cornerRadius: AppTheme.Radius.md)
+                    .stroke(AppTheme.primaryPurple, lineWidth: isPrimary ? 0 : 1)
             )
         }
-        .buttonStyle(PlainButtonStyle())
+    }
+}
+
+struct HelpSection: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.sm) {
+            Text("Common Issues")
+                .font(.headline)
+                .fontWeight(.semibold)
+            
+            VStack(alignment: .leading, spacing: AppTheme.Spacing.xs) {
+                HelpItem(text: "Maintenance requests")
+                HelpItem(text: "Community announcements")
+                HelpItem(text: "Account questions")
+                HelpItem(text: "General inquiries")
+            }
+        }
+        .padding()
+        .background(Color(.systemGray6))
+        .cornerRadius(AppTheme.Radius.md)
     }
 }
 
@@ -203,528 +519,36 @@ struct HelpItem: View {
                 .font(.caption)
             Text(text)
                 .font(.subheadline)
-                .foregroundColor(.primary)
             Spacer()
         }
     }
 }
 
-struct AdminDashboardView: View {
-    @EnvironmentObject var dataManager: DataManager
-    @EnvironmentObject var userAuth: UserAuthManager
-    @State private var showingAddPost = false
-    @State private var showingManagePosts = false
-    @State private var showingMaintenanceRequests = false
-    @State private var currentBadgeCount = 0
+// MARK: - Sign Out Button
+struct SignOutButton: View {
+    @Binding var showingAlert: Bool
     
     var body: some View {
-        ScrollView {
-            VStack(spacing: 20) {
-                // Welcome Header
-                VStack(spacing: 12) {
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text("Welcome, Administrator")
-                                .font(.title2)
-                                .fontWeight(.bold)
-                            
-                            if let user = userAuth.currentUser {
-                                Text("Logged in as: \(user.displayName)")
-                                    .font(.subheadline)
-                                    .foregroundColor(.secondary)
-                            }
-                            
-                            Text("Manage your community message board")
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                        }
-                        
-                        Spacer()
-                        
-                        Button(action: logout) {
-                            HStack {
-                                Image(systemName: "arrow.right.square")
-                                Text("Logout")
-                            }
-                            .font(.subheadline)
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(Color.red)
-                            .cornerRadius(8)
-                        }
-                    }
-                }
-                .padding()
-                .background(Color(.systemBackground))
-                .cornerRadius(12)
-                .shadow(color: .black.opacity(0.05), radius: 2, x: 0, y: 1)
-                
-                // Action Buttons
-                VStack(spacing: 12) {
-                    AdminActionButton(
-                        title: "Add New Post",
-                        icon: "plus.circle.fill",
-                        color: AppTheme.primaryPurple
-                    ) {
-                        showingAddPost = true
-                    }
-                    
-                    AdminActionButton(
-                        title: "Manage Posts",
-                        icon: "pencil.circle.fill",
-                        color: AppTheme.updateBlue
-                    ) {
-                        showingManagePosts = true
-                    }
-                    
-                    AdminActionButton(
-                        title: "View Maintenance Requests",
-                        icon: "wrench.and.screwdriver.fill",
-                        color: AppTheme.requestYellow
-                    ) {
-                        showingMaintenanceRequests = true
-                    }
-                }
-                
-                // Quick Stats
-                AdminStatsView()
-                
-                // Test Notifications Section (for development/testing)
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        Text("Test Notifications")
-                            .font(.headline)
-                            .fontWeight(.semibold)
-                            .foregroundColor(.primary)
-                        
-                        Spacer()
-                        
-                        if currentBadgeCount > 0 {
-                            Text("Badge: \(currentBadgeCount)")
-                                .font(.caption)
-                                .fontWeight(.medium)
-                                .foregroundColor(.white)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .background(AppTheme.primaryPurple)
-                                .cornerRadius(12)
-                        }
-                    }
-                    
-                    VStack(spacing: 8) {
-                        Button(action: {
-                            NotificationManager.shared.sendTestNotification()
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                                updateBadgeCount()
-                            }
-                        }) {
-                            HStack {
-                                Image(systemName: "bell.fill")
-                                Text("Send Test Notification")
-                            }
-                            .font(.subheadline)
-                            .foregroundColor(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .background(AppTheme.primaryPurple)
-                            .cornerRadius(8)
-                        }
-                        
-                        Button(action: {
-                            NotificationManager.shared.sendNewPostNotification()
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                                updateBadgeCount()
-                            }
-                        }) {
-                            HStack {
-                                Image(systemName: "megaphone.fill")
-                                Text("Test Post Notification")
-                            }
-                            .font(.subheadline)
-                            .foregroundColor(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .background(AppTheme.announcementGreen)
-                            .cornerRadius(8)
-                        }
-                        
-                        Button(action: {
-                            NotificationManager.shared.sendMaintenanceRequestNotification()
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                                updateBadgeCount()
-                            }
-                        }) {
-                            HStack {
-                                Image(systemName: "wrench.fill")
-                                Text("Test Maintenance Notification")
-                            }
-                            .font(.subheadline)
-                            .foregroundColor(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .background(AppTheme.requestYellow)
-                            .cornerRadius(8)
-                        }
-                        
-                        Button(action: {
-                            NotificationManager.shared.clearAllNotifications()
-                            updateBadgeCount()
-                        }) {
-                            HStack {
-                                Image(systemName: "trash.fill")
-                                Text("Clear All Notifications")
-                            }
-                            .font(.subheadline)
-                            .foregroundColor(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .background(Color.red)
-                            .cornerRadius(8)
-                        }
-                    }
-                    
-                    Text("Use these buttons to test notifications. Notifications will stack with increasing badge counts. Make sure to minimize the app or lock your device to see them.")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                        .multilineTextAlignment(.leading)
-                }
-                .padding()
-                .background(Color(.systemGray6))
-                .cornerRadius(12)
-            }
-            .padding()
-        }
-        .sheet(isPresented: $showingAddPost) {
-            AddPostView()
-        }
-        .sheet(isPresented: $showingManagePosts) {
-            ManagePostsView()
-        }
-        .sheet(isPresented: $showingMaintenanceRequests) {
-            MaintenanceRequestsView()
-        }
-        .onAppear {
-            updateBadgeCount()
-        }
-    }
-    
-    private func logout() {
-        dataManager.logoutAdmin()
-        userAuth.logout()
-    }
-    
-    private func updateBadgeCount() {
-        NotificationManager.shared.getCurrentBadgeCount { count in
-            DispatchQueue.main.async {
-                self.currentBadgeCount = count
-            }
-        }
-    }
-}
-
-struct AdminActionButton: View {
-    let title: String
-    let icon: String
-    let color: Color
-    let action: () -> Void
-    
-    var body: some View {
-        Button(action: action) {
+        Button(action: { showingAlert = true }) {
             HStack {
-                Image(systemName: icon)
-                    .font(.title2)
-                Text(title)
-                    .font(.headline)
+                Image(systemName: "rectangle.portrait.and.arrow.right")
+                Text("Sign Out")
                     .fontWeight(.semibold)
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.subheadline)
             }
+            .frame(maxWidth: .infinity)
+            .padding()
+            .background(Color.red)
             .foregroundColor(.white)
-            .padding()
-            .background(color)
-            .cornerRadius(12)
+            .cornerRadius(AppTheme.Radius.md)
         }
     }
 }
 
-struct AdminStatsView: View {
-    @EnvironmentObject var dataManager: DataManager
-    
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Quick Stats")
-                .font(.headline)
-                .fontWeight(.semibold)
-            
-            HStack(spacing: 16) {
-                StatCard(
-                    title: "Total Posts",
-                    value: "\(dataManager.posts.count)",
-                    icon: "list.bullet.rectangle",
-                    color: AppTheme.updateBlue
-                )
-                
-                StatCard(
-                    title: "Maintenance Requests",
-                    value: "\(dataManager.maintenanceRequests.count)",
-                    icon: "wrench.and.screwdriver",
-                    color: AppTheme.requestYellow
-                )
-            }
-        }
-        .padding()
-        .background(Color(.systemBackground))
-        .cornerRadius(12)
-        .shadow(color: .black.opacity(0.05), radius: 2, x: 0, y: 1)
-    }
-}
-
-struct StatCard: View {
-    let title: String
-    let value: String
-    let icon: String
-    let color: Color
-    
-    var body: some View {
-        VStack(spacing: 8) {
-            Image(systemName: icon)
-                .font(.title2)
-                .foregroundColor(color)
-            
-            Text(value)
-                .font(.title)
-                .fontWeight(.bold)
-                .foregroundColor(.primary)
-            
-            Text(title)
-                .font(.caption)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-        .padding()
-        .background(Color(.systemGray6))
-        .cornerRadius(8)
-    }
-}
-
-struct AddPostView: View {
-    @EnvironmentObject var dataManager: DataManager
-    @Environment(\.dismiss) private var dismiss
-    
-    @State private var title = ""
-    @State private var selectedCategory: PostCategory = .announcement
-    @State private var content = ""
-    @State private var isSubmitting = false
-    
-    var body: some View {
-        NavigationView {
-            Form {
-                Section("Post Details") {
-                    TextField("Title", text: $title)
-                    
-                    Picker("Category", selection: $selectedCategory) {
-                        ForEach(PostCategory.allCases, id: \.self) { category in
-                            Text(category.displayName).tag(category)
-                        }
-                    }
-                    
-                    VStack(alignment: .leading) {
-                        Text("Content")
-                            .font(.headline)
-                        TextEditor(text: $content)
-                            .frame(minHeight: 150)
-                    }
-                }
-            }
-            .navigationTitle("Add New Post")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button("Cancel") {
-                        dismiss()
-                    }
-                }
-                
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Post") {
-                        submitPost()
-                    }
-                    .disabled(title.isEmpty || content.isEmpty || isSubmitting)
-                }
-            }
-        }
-    }
-    
-    private func submitPost() {
-        isSubmitting = true
-        
-        let post = Post(
-            title: title,
-            category: selectedCategory,
-            content: content
-        )
-        
-        dataManager.addPost(post)
-        
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            dismiss()
-        }
-    }
-}
-
-struct ManagePostsView: View {
-    @EnvironmentObject var dataManager: DataManager
-    @Environment(\.dismiss) private var dismiss
-    
-    var body: some View {
-        NavigationView {
-            List {
-                ForEach(dataManager.posts) { post in
-                    AdminPostRowView(post: post)
-                }
-                .onDelete(perform: deletePosts)
-            }
-            .navigationTitle("Manage Posts")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Done") {
-                        dismiss()
-                    }
-                }
-            }
-        }
-    }
-    
-    private func deletePosts(offsets: IndexSet) {
-        for index in offsets {
-            let post = dataManager.posts[index]
-            dataManager.deletePost(id: post.id)
-        }
-    }
-}
-
-struct AdminPostRowView: View {
-    let post: Post
-    @EnvironmentObject var dataManager: DataManager
-    @State private var showingEditSheet = false
-    
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(post.title)
-                    .font(.headline)
-                    .fontWeight(.semibold)
-                
-                Spacer()
-                
-                CategoryBadge(category: post.category)
-            }
-            
-            Text(post.content)
-                .font(.body)
-                .foregroundColor(.secondary)
-                .lineLimit(2)
-            
-            HStack {
-                Text(post.date)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                
-                Spacer()
-                
-                Button("Edit") {
-                    showingEditSheet = true
-                }
-                .font(.caption)
-                .foregroundColor(.blue)
-            }
-        }
-        .padding(.vertical, 4)
-        .sheet(isPresented: $showingEditSheet) {
-            EditPostView(post: post)
-        }
-    }
-}
-
-struct EditPostView: View {
-    let post: Post
-    @EnvironmentObject var dataManager: DataManager
-    @Environment(\.dismiss) private var dismiss
-    
-    @State private var title: String
-    @State private var selectedCategory: PostCategory
-    @State private var content: String
-    @State private var isSubmitting = false
-    
-    init(post: Post) {
-        self.post = post
-        self._title = State(initialValue: post.title)
-        self._selectedCategory = State(initialValue: post.category)
-        self._content = State(initialValue: post.content)
-    }
-    
-    var body: some View {
-        NavigationView {
-            Form {
-                Section("Post Details") {
-                    TextField("Title", text: $title)
-                    
-                    Picker("Category", selection: $selectedCategory) {
-                        ForEach(PostCategory.allCases, id: \.self) { category in
-                            Text(category.displayName).tag(category)
-                        }
-                    }
-                    
-                    VStack(alignment: .leading) {
-                        Text("Content")
-                            .font(.headline)
-                        TextEditor(text: $content)
-                            .frame(minHeight: 150)
-                    }
-                }
-            }
-            .navigationTitle("Edit Post")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button("Cancel") {
-                        dismiss()
-                    }
-                }
-                
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Update") {
-                        updatePost()
-                    }
-                    .disabled(title.isEmpty || content.isEmpty || isSubmitting)
-                }
-            }
-        }
-    }
-    
-    private func updatePost() {
-        isSubmitting = true
-        
-        var updatedPost = post
-        updatedPost.title = title
-        updatedPost.category = selectedCategory
-        updatedPost.content = content
-        
-        dataManager.updatePost(updatedPost)
-        
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            dismiss()
-        }
-    }
-}
-
+// MARK: - Preview
 struct AdminView_Previews: PreviewProvider {
     static var previews: some View {
         AdminView()
             .environmentObject(DataManager.shared)
+            .environmentObject(UserAuthManager.shared)
     }
 }

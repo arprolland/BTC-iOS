@@ -3,27 +3,25 @@
 //  BTC
 //
 //  Created by Alex Rolland on 9/2/25.
+//  Optimized with reusable components and cleaner code
 //
 
 import SwiftUI
 
 struct BulletinBoardView: View {
     @EnvironmentObject var dataManager: DataManager
-    @State private var selectedCategory: PostCategory? = nil
+    @State private var selectedCategory: PostCategory?
     @State private var searchText = ""
-    @State private var showingRefresh = false
     
-    var filteredPosts: [Post] {
+    private var filteredPosts: [Post] {
         var posts = dataManager.posts
         
-        // Filter by category
         if let category = selectedCategory {
             posts = posts.filter { $0.category == category }
         }
         
-        // Filter by search text
         if !searchText.isEmpty {
-            posts = posts.filter { 
+            posts = posts.filter {
                 $0.title.localizedCaseInsensitiveContains(searchText) ||
                 $0.content.localizedCaseInsensitiveContains(searchText)
             }
@@ -36,70 +34,35 @@ struct BulletinBoardView: View {
         NavigationView {
             VStack(spacing: 0) {
                 // Header
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Image(systemName: "list.bullet.rectangle")
-                            .font(.title2)
-                            .foregroundColor(AppTheme.primaryPurple)
-                        Text("Announcements")
-                            .font(.largeTitle)
-                            .fontWeight(.bold)
-                    }
-                    
-                    Text("View the latest community announcements and updates")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding()
-                .background(Color(.systemBackground))
+                PageHeader(
+                    title: "Announcements",
+                    subtitle: "View the latest community announcements and updates",
+                    icon: "list.bullet.rectangle"
+                )
                 
                 // Search and Filter
-                VStack(spacing: 12) {
-                    // Search Bar
-                    HStack {
-                        Image(systemName: "magnifyingglass")
-                            .foregroundColor(.secondary)
-                        TextField("Search posts...", text: $searchText)
-                            .textFieldStyle(PlainTextFieldStyle())
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(Color(.systemGray6))
-                    .cornerRadius(10)
+                VStack(spacing: AppTheme.Spacing.sm) {
+                    SearchBar(text: $searchText, placeholder: "Search posts...")
                     
-                    // Category Filter
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            CategoryFilterButton(
-                                title: "All",
-                                isSelected: selectedCategory == nil
-                            ) {
-                                selectedCategory = nil
-                            }
-                            
-                            ForEach(PostCategory.allCases, id: \.self) { category in
-                                CategoryFilterButton(
-                                    title: category.displayName,
-                                    isSelected: selectedCategory == category
-                                ) {
-                                    selectedCategory = category
-                                }
-                            }
-                        }
-                        .padding(.horizontal)
-                    }
+                    CategoryFilterBar(
+                        selectedCategory: $selectedCategory,
+                        categories: PostCategory.allCases
+                    )
                 }
                 .padding(.horizontal)
-                .padding(.bottom, 8)
+                .padding(.bottom, AppTheme.Spacing.xs)
                 .background(Color(.systemBackground))
                 
                 // Posts List
                 if filteredPosts.isEmpty {
-                    EmptyStateView()
+                    EmptyStateView(
+                        icon: "list.bullet.rectangle",
+                        title: "No posts yet",
+                        message: "Check back soon for community announcements!"
+                    )
                 } else {
                     ScrollView {
-                        LazyVStack(spacing: 16) {
+                        LazyVStack(spacing: AppTheme.Spacing.md) {
                             ForEach(filteredPosts) { post in
                                 PostCardView(post: post)
                             }
@@ -107,23 +70,100 @@ struct BulletinBoardView: View {
                         .padding()
                     }
                     .refreshable {
-                        await refreshPosts()
+                        await dataManager.refreshData()
                     }
                 }
             }
             .navigationBarHidden(true)
         }
     }
+}
+
+// MARK: - Page Header
+struct PageHeader: View {
+    let title: String
+    let subtitle: String
+    let icon: String
     
-    private func refreshPosts() async {
-        showingRefresh = true
-        try? await Task.sleep(nanoseconds: 1_000_000_000) // 1 second delay
-        dataManager.refreshData()
-        showingRefresh = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.xs) {
+            HStack {
+                Image(systemName: icon)
+                    .font(.title2)
+                    .foregroundColor(AppTheme.primaryPurple)
+                Text(title)
+                    .font(.largeTitle)
+                    .fontWeight(.bold)
+            }
+            
+            Text(subtitle)
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding()
+        .background(Color(.systemBackground))
     }
 }
 
-struct CategoryFilterButton: View {
+// MARK: - Search Bar
+struct SearchBar: View {
+    @Binding var text: String
+    let placeholder: String
+    
+    var body: some View {
+        HStack {
+            Image(systemName: "magnifyingglass")
+                .foregroundColor(.secondary)
+            
+            TextField(placeholder, text: $text)
+                .textFieldStyle(PlainTextFieldStyle())
+            
+            if !text.isEmpty {
+                Button(action: { text = "" }) {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundColor(.secondary)
+                }
+            }
+        }
+        .padding(.horizontal, AppTheme.Spacing.sm)
+        .padding(.vertical, AppTheme.Spacing.xs)
+        .background(Color(.systemGray6))
+        .cornerRadius(AppTheme.Radius.sm)
+    }
+}
+
+// MARK: - Category Filter Bar
+struct CategoryFilterBar: View {
+    @Binding var selectedCategory: PostCategory?
+    let categories: [PostCategory]
+    
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: AppTheme.Spacing.xs) {
+                FilterChip(
+                    title: "All",
+                    isSelected: selectedCategory == nil
+                ) {
+                    selectedCategory = nil
+                }
+                
+                ForEach(categories, id: \.self) { category in
+                    FilterChip(
+                        title: category.displayName,
+                        isSelected: selectedCategory == category
+                    ) {
+                        selectedCategory = category
+                    }
+                }
+            }
+            .padding(.horizontal)
+        }
+    }
+}
+
+// MARK: - Filter Chip
+struct FilterChip: View {
     let title: String
     let isSelected: Bool
     let action: () -> Void
@@ -133,23 +173,25 @@ struct CategoryFilterButton: View {
             Text(title)
                 .font(.caption)
                 .fontWeight(.medium)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
+                .padding(.horizontal, AppTheme.Spacing.sm)
+                .padding(.vertical, AppTheme.Spacing.xxs + 2)
                 .background(isSelected ? AppTheme.primaryPurple : Color(.systemGray5))
                 .foregroundColor(isSelected ? .white : .primary)
-                .cornerRadius(15)
+                .cornerRadius(AppTheme.Radius.xl)
         }
+        .buttonStyle(PlainButtonStyle())
     }
 }
 
+// MARK: - Post Card View
 struct PostCardView: View {
     let post: Post
     
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.sm) {
             // Header
             HStack {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: AppTheme.Spacing.xxs) {
                     Text(post.title)
                         .font(.headline)
                         .fontWeight(.semibold)
@@ -186,70 +228,26 @@ struct PostCardView: View {
         }
         .padding()
         .background(Color(.systemBackground))
-        .cornerRadius(12)
+        .cornerRadius(AppTheme.Radius.md)
         .shadow(color: .black.opacity(0.1), radius: 2, x: 0, y: 1)
         .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(categoryColor.opacity(0.3), lineWidth: 2)
+            RoundedRectangle(cornerRadius: AppTheme.Radius.md)
+                .stroke(post.category.color.opacity(0.3), lineWidth: 2)
         )
-    }
-    
-    private var categoryColor: Color {
-        switch post.category {
-        case .announcement: return AppTheme.announcementGreen
-        case .update: return AppTheme.updateBlue
-        case .request: return AppTheme.requestYellow
-        case .event: return AppTheme.eventRed
-        }
     }
 }
 
+// MARK: - Category Badge
 struct CategoryBadge: View {
     let category: PostCategory
     
     var body: some View {
         Text(category.displayName)
-            .font(.caption)
-            .fontWeight(.medium)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(categoryColor.opacity(0.2))
-            .foregroundColor(categoryColor)
-            .cornerRadius(8)
-    }
-    
-    private var categoryColor: Color {
-        switch category {
-        case .announcement: return AppTheme.announcementGreen
-        case .update: return AppTheme.updateBlue
-        case .request: return AppTheme.requestYellow
-        case .event: return AppTheme.eventRed
-        }
+            .appBadge(color: category.color)
     }
 }
 
-struct EmptyStateView: View {
-    var body: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "list.bullet.rectangle")
-                .font(.system(size: 60))
-                .foregroundColor(.secondary)
-            
-            Text("No posts yet")
-                .font(.title2)
-                .fontWeight(.semibold)
-                .foregroundColor(.primary)
-            
-            Text("Check back soon for community announcements!")
-                .font(.body)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding()
-    }
-}
-
+// MARK: - Preview
 struct BulletinBoardView_Previews: PreviewProvider {
     static var previews: some View {
         BulletinBoardView()
